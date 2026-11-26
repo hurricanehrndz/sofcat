@@ -1,9 +1,11 @@
 package config
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/hurricanehrndz/sofcat/pkg/identity"
@@ -295,5 +297,36 @@ func TestGetDefaultsFollowIdentity(t *testing.T) {
 	cfg := Get()
 	if cfg.ServiceName != "acme" || cfg.ServicePipeName != "acme-service" || cfg.AppDataPath != identity.DataDir() {
 		t.Fatalf("defaults ignore identity: %+v", cfg)
+	}
+}
+
+// A rebranded build's -h must name the brand and its own binary, not SofCat.
+func TestHelpFollowsIdentity(t *testing.T) {
+	origName := identity.Name
+	defer func() { identity.Name = origName }()
+	identity.Name = "Acme Software Center"
+
+	origArgs, origStdout, origExit := os.Args, os.Stdout, osExit
+	defer func() { os.Args, os.Stdout, osExit, helpArg = origArgs, origStdout, origExit, false }()
+	osExit = func(int) {}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+
+	os.Args = []string{"acme.exe", "-h"}
+	_, _, _, _ = parseArguments()
+	_ = w.Close()
+	out, _ := io.ReadAll(r)
+
+	help := string(out)
+	for _, want := range []string{"Acme Software Center - ", "Usage: acme.exe [options]", "start the Acme Software Center service"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help lacks %q:\n%s", want, help)
+		}
+	}
+	if strings.Contains(help, "SofCat") {
+		t.Errorf("help still names SofCat:\n%s", help)
 	}
 }
