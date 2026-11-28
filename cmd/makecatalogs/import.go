@@ -71,10 +71,12 @@ the ones --force replaced and restores the item file as it was.
 an installer and an uninstaller script, once published, permanent: a file
 missing is copied, one with the same bytes (or a git-fat stub for them) is
 reused and not reported as written, and one with other bytes is refused,
-even with --force, which then replaces only the item file. When an item in
-any catalog already has the installer's location and hash, nothing is
-written and the status is unchanged. Put {version} in the installer path, or
-every update is refused.
+even with --force, which then replaces only the item file. When the
+installer's path holds its bytes (or a stub) and an item in any catalog has
+its location and hash, nothing is written and the status is unchanged,
+whatever the other options say: a script or check changed since, or added,
+ships with the next version. Put {version} in the installer path, or every
+update is refused.
 
 --rules strict refuses what the repo's
 items need to be complete, and writes nothing when it does. An exe or ps1
@@ -257,18 +259,6 @@ func planImport(a *importArgs) (*importPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = applyItemContent(&info, a.itemFile, a.checkFile, a.displayName); err != nil {
-		return nil, err
-	}
-	if err = checkRules(a, &info); err != nil {
-		return nil, err
-	}
-	var uninst catalog.InstallerItem
-	if a.uninstFile != "" {
-		if err = readBlock(a.uninstFile, &uninst); err != nil {
-			return nil, err
-		}
-	}
 	location := path.Join(filepath.ToSlash(a.prefix), info.ItemName, filepath.Base(a.src))
 	infoRel := "packages-info/" + info.ItemName + ".yaml"
 	scriptRel := ""
@@ -288,18 +278,51 @@ func planImport(a *importArgs) (*importPlan, error) {
 	if err = checkDistinct(p.files); err != nil {
 		return nil, err
 	}
-	for i := range p.files {
-		f := &p.files[i]
-		f.dest = filepath.Join(a.repo, filepath.FromSlash(f.rel))
-		if f.same, err = samePath(f.src, f.dest); err != nil {
+	if err = p.hashFile(0); err != nil {
+		return nil, err
+	}
+	if a.Immutable {
+		if err = p.reuseOrRefuse(a, 0); err != nil {
+			return p, err
+		}
+		// A published installer is the whole release: its item stays as it
+		// is, whatever the other inputs now say, so a script or check edited
+		// since ships with the next version, at that version's paths.
+		if p.unchanged = p.files[0].same && cataloged(a.repo, location, p.files[0].hash); p.unchanged {
+			return p, nil
+		}
+	}
+	if err = applyItemContent(&p.info, a.itemFile, a.checkFile, a.displayName); err != nil {
+		return nil, err
+	}
+	if err = checkRules(a, &p.info); err != nil {
+		return nil, err
+	}
+	var uninst catalog.InstallerItem
+	if a.uninstFile != "" {
+		if err = readBlock(a.uninstFile, &uninst); err != nil {
 			return nil, err
 		}
-		if f.hash, err = copyHashed(f.src, "", true); err != nil {
+	}
+	for i := 1; i < len(p.files); i++ {
+		if err = p.hashFile(i); err != nil {
 			return nil, err
 		}
 	}
 
 	return p, p.finish(a, uninst, scriptRel)
+}
+
+// hashFile fills in p.files[i]'s destination, whether it is its source
+// already, and its hash.
+func (p *importPlan) hashFile(i int) (err error) {
+	f := &p.files[i]
+	f.dest = filepath.Join(p.repo, filepath.FromSlash(f.rel))
+	if f.same, err = samePath(f.src, f.dest); err != nil {
+		return err
+	}
+	f.hash, err = copyHashed(f.src, "", true)
+	return err
 }
 
 // checkDistinct refuses two files at one path, compared without case since
@@ -320,18 +343,16 @@ func checkDistinct(files []importFile) error {
 	return nil
 }
 
-// finish applies immutable_installers, then builds the item and refuses what
-// exists. An unchanged plan stops there, with nothing to write.
+// finish applies immutable_installers to the uninstaller script, then builds
+// the item and refuses what exists.
 func (p *importPlan) finish(a *importArgs, uninst catalog.InstallerItem, scriptRel string) error {
 	location := p.files[0].rel
 	var err error
 	if a.Immutable {
-		if err = p.reuseOrRefuse(a); err != nil {
-			return err
-		}
-		// A script not in the repo yet is still to import.
-		if p.unchanged = cataloged(a.repo, location, p.files[0].hash) && (len(p.files) == 1 || p.files[1].same); p.unchanged {
-			return nil
+		for i := 1; i < len(p.files); i++ {
+			if err = p.reuseOrRefuse(a, i); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -427,34 +448,34 @@ func cataloged(repo, location, hash string) bool {
 	return false
 }
 
-// reuseOrRefuse applies immutable_installers to the files: one that exists
-// with the bytes of its source is kept as it is, and one with other bytes
-// is refused, whatever --force says.
-func (p *importPlan) reuseOrRefuse(a *importArgs) error {
-	for i := range p.files {
-		f := &p.files[i]
-		if _, err := os.Lstat(f.dest); f.same || err != nil {
-			continue
-		}
-		same, err := sameBytes(f.src, f.dest, f.hash)
-		if err != nil {
-			return err
-		}
-		if same {
-			f.same = true
-			continue
-		}
-		what, tmpl := "an installer", a.InstallerPath
-		if i > 0 {
-			what, tmpl = "an uninstaller script", cmp.Or(a.UninstallerScriptPath, defaultScriptTmpl)
-		}
-		msg := fmt.Sprintf("%s exists with other bytes, and immutable_installers never replaces %s", f.dest, what)
-		if !strings.Contains(tmpl, "{version}") {
-			msg += "; its path has no {version}, so every update is refused"
-		}
-		return errors.New(msg)
+// reuseOrRefuse applies immutable_installers to p.files[i]: a file that
+// exists with the bytes of its source is kept as it is, and one with other
+// bytes is refused, whatever --force says.
+func (p *importPlan) reuseOrRefuse(a *importArgs, i int) error {
+	f := &p.files[i]
+	if f.same {
+		return nil
 	}
-	return nil
+	if _, err := os.Lstat(f.dest); err != nil {
+		return nil //nolint:nilerr // a file not in the repo yet is to copy
+	}
+	same, err := sameBytes(f.src, f.dest, f.hash)
+	if err != nil {
+		return err
+	}
+	if same {
+		f.same = true
+		return nil
+	}
+	what, tmpl := "an installer", a.InstallerPath
+	if i > 0 {
+		what, tmpl = "an uninstaller script", cmp.Or(a.UninstallerScriptPath, defaultScriptTmpl)
+	}
+	msg := fmt.Sprintf("%s exists with other bytes, and immutable_installers never replaces %s", f.dest, what)
+	if !strings.Contains(tmpl, "{version}") {
+		msg += "; its path has no {version}, so every update is refused"
+	}
+	return errors.New(msg)
 }
 
 // gitFatStub is the first line of a git-fat stub: the sha1 and size of the

@@ -138,9 +138,12 @@ file beats the default; a key it does not know is an error.
 - `--immutable-installers` never replaces an installer or uninstaller script
   with other bytes, even with `--force`, which then replaces only the item
   file. The same bytes, or a git-fat stub with their sha1 and size, are
-  reused. When an item in any catalog already has the installer's location
-  and hash, nothing is written and the result is `unchanged`. Put
-  `{version}` in the installer path, or every update is refused.
+  reused. When the installer's path holds those bytes and an item in any
+  catalog already has its location and hash, nothing is written and the
+  result is `unchanged`, whatever the other options say: an uninstaller
+  script or check edited since the release, or added to it, ships with the
+  next version. Put `{version}` in the installer path, or every update is
+  refused.
 - `--rules strict`: an `exe` or `ps1` needs a check and an uninstaller or
   uninstaller script. An `msi` with no `--check` gets a `registry` check on
   its `ProductName` and `ProductVersion`, read from the file, and keeps its
