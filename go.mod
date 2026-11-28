@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.3
 
 require (
-	github.com/expr-lang/expr v1.17.8
+	github.com/expr-lang/expr v1.18.1
 	github.com/hashicorp/go-version v1.9.0
 	github.com/micromdm/plist v0.4.0
 	github.com/richardlehane/mscfb v1.0.10
