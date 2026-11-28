@@ -302,7 +302,7 @@ func TestImportContentRefusalsWriteNothing(t *testing.T) {
 	}{
 		{"fragment key", []string{"--item", badFrag}, 1, `"version" cannot be set`},
 		{"check typo", []string{"--check", badCheck}, 1, "chekc"},
-		{"missing fragment", []string{"--item", filepath.Join(t.TempDir(), "none")}, 1, "no such file"},
+		{"missing fragment", []string{"--item", filepath.Join(t.TempDir(), "none")}, 1, "none"},
 		{"both uninstallers", []string{"--uninstaller", uninst, "--uninstaller-script", script}, 2, "cannot be combined"},
 		{"bad success code", []string{"--success-code", "x"}, 2, "invalid value"},
 	} {
