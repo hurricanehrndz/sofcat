@@ -49,11 +49,13 @@ var (
 	osExit = os.Exit
 )
 
+// usage is formatted with the brand name (%[1]s) and the invoked binary
+// name (%[2]s), so a rebranded build does not print the stock name.
 const usage = `
-SofCat - Munki-like Application Management for Windows
+%[1]s - Munki-like Application Management for Windows
 https://github.com/hurricanehrndz/sofcat
 
-Usage: sofcat.exe [options]
+Usage: %[2]s [options]
 
 Options:
 -c, -config         path to configuration file in yaml format
@@ -62,13 +64,13 @@ Options:
 -d, -debug          enable debug output
 -a, -about          displays the version number and other build info
 -V, -version        display the version number
--s, -service        run SofCat as a service (Windows SCM or macOS launchd)
--S, -servicecmd     send a command to a running SofCat service (run|GetServiceInfo|ListOptionalInstalls|GetBranding|GetItemIcon:iconName|InstallItem:itemName[:placement]|RemoveItem:itemName[:placement]|StreamOperationStatus:operationId|CancelOperation:operationId|ListUserPlacements|ReportUserPlacements:item,placement,outcome[,error])
--serviceinstall     install and start the SofCat service, restrict its data directory to SYSTEM and Administrators (root on macOS) and register the per-user helper at logon (Windows)
--serviceremove      stop and remove the SofCat service and the helper's logon entry, and end running helpers and storefronts (Windows)
--servicestart       start the SofCat service
--servicestop        stop the SofCat service
--servicestatus      show the SofCat service status
+-s, -service        run %[1]s as a service (Windows SCM or macOS launchd)
+-S, -servicecmd     send a command to a running %[1]s service (run|GetServiceInfo|ListOptionalInstalls|GetBranding|GetItemIcon:iconName|InstallItem:itemName[:placement]|RemoveItem:itemName[:placement]|StreamOperationStatus:operationId|CancelOperation:operationId|ListUserPlacements|ReportUserPlacements:item,placement,outcome[,error])
+-serviceinstall     install and start the %[1]s service, restrict its data directory to SYSTEM and Administrators (root on macOS) and register the per-user helper at logon (Windows)
+-serviceremove      stop and remove the %[1]s service and the helper's logon entry, and end running helpers and storefronts (Windows)
+-servicestart       start the %[1]s service
+-servicestop        stop the %[1]s service
+-servicestatus      show the %[1]s service status
 -h, -help           display this help message
 
 `
@@ -296,7 +298,7 @@ func parseArguments() (string, bool, bool, bool) {
 	flag.Parse()
 	if helpArg {
 		version.Print()
-		fmt.Print(usage)
+		fmt.Printf(usage, identity.Name, filepath.Base(os.Args[0]))
 		osExit(0)
 	}
 	if versionArg {
