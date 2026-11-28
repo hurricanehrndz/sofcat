@@ -101,13 +101,69 @@ note: add a check block (registry, file or script) before publishing; sofcat can
   `display_name` (its title), the `description`, the `developer` (its
   authors) and `installer.package_id`, which is all a nupkg item needs.
   `--name`, `--version` and `--display-name` replace them.
-- Other types need `--name` and `--version`. import does not read MSI or
-  `setup.exe` metadata. Add the `check` block yourself, and any
+- Other types need `--name` and `--version`. import reads no MSI or
+  `setup.exe` metadata, except under `--rules strict` (below). Add the
+  `check` block yourself, and any
   `arguments` an `exe` needs, using the sections below.
 - It refuses to replace an existing copy or package-info file unless you
   pass `--force`, and it writes nothing when it refuses.
 
 Then run `makecatalogs repo` to compile the catalogs.
+
+### Layout, content and rules
+
+Options for a repository that wants its own layout. Each of `--item-path`,
+`--installer-path`, `--uninstaller-script-path`, `--immutable-installers`,
+`--rules` and `--validate` is also a key of `import.yaml` in the repository
+root (`examples/import.yaml` shows them all). A flag beats the file, and the
+file beats the default; a key it does not know is an error.
+
+- `--item-path` and `--installer-path` are templates over `{name}`,
+  `{version}`, `{catalog}`, `{ext}` (the extension, dot included) and
+  `{basename}`, for example `packages-info/{catalog}/{name}.yaml` and
+  `packages/{name}/{name}-{version}{ext}`. With either set, the name and
+  version may hold only letters, digits, `.`, `_` and `-`. The installer path
+  replaces `--location-prefix`, so the two cannot be combined.
+- `--check FILE` and `--uninstaller FILE` take YAML or JSON holding the
+  block's contents, such as `registry: {name: Hello}`. `--uninstaller-script`
+  copies a ps1 under `--uninstaller-script-path` and makes it the
+  uninstaller. `--argument` and `--success-code`, each repeatable, set the
+  installer's.
+- `--item FILE` merges `display_name`, `description`, `developer`, `category`,
+  `icon_name`, `dependencies`, `blocking_apps`, `restart_action`,
+  `preinstall_script` and `postinstall_script`. A nuspec supplies the
+  defaults, the fragment replaces them and the options replace the fragment.
+- The item's keys are written in the order `item_name`, `catalog`, `version`,
+  the other fields, `check`, `installer`, `uninstaller`.
+- `--immutable-installers` never replaces an installer or uninstaller script
+  with other bytes, even with `--force`, which then replaces only the item
+  file. The same bytes, or a git-fat stub with their sha1 and size, are
+  reused. When an item in any catalog already has the installer's location
+  and hash, nothing is written and the result is `unchanged`. Put
+  `{version}` in the installer path, or every update is refused.
+- `--rules strict`: an `exe` or `ps1` needs a check and an uninstaller or
+  uninstaller script. An `msi` with no `--check` gets a `registry` check on
+  its `ProductName` and `ProductVersion`, read from the file, and keeps its
+  own uninstaller; it is refused when the `ProductName` holds a version, a
+  year or the item's version, because the check would match one release
+  only. An `msix` needs a check with an `appx` name and version, and takes
+  no uninstaller. A `nupkg` is as it is without rules.
+- `--validate` runs `makecatalogs -check` on the repository after writing. If
+  it fails, import removes the files it copied and restores the item file as
+  it was.
+- `--dry-run` reports what would happen and writes nothing.
+
+`--json` prints one object on stdout, and the notes go to stderr:
+
+```json
+{"status":"imported","paths":["packages-info/testing/hello.yaml","packages/hello/hello-1.2.0.msi"],"location":"packages/hello/hello-1.2.0.msi","sha256":"3f1c9a7e..."}
+```
+
+`status` is `imported`, `unchanged` or `refused`, which adds a `reason`.
+`paths` lists the repository-relative files written, the item first, so a
+caller can stage exactly those. The exit code is 0 for `imported`, 1 for
+`refused`, 2 for a usage error and 3 for `unchanged`, with or without
+`--json`.
 
 ## MSI items
 
