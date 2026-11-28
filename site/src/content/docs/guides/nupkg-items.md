@@ -37,6 +37,10 @@ hello:
 - `success_codes` works as for `msi` items: 1641 and 3010 count as success by
   default, and a listed set replaces that default.
 
+`makecatalogs import <repo_path> <file.nupkg>` copies the package into the
+repository and writes this item from its nuspec, with the hash filled in
+(see [Add it to the repository](/guides/windows-packages/#add-it-to-the-repository)).
+
 ## Building the package
 
 Build the package with embala and set its `scripts` key,
