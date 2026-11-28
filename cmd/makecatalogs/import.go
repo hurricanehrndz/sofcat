@@ -6,11 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/xml"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/hurricanehrndz/sofcat/pkg/admin"
@@ -30,6 +33,15 @@ developer (authors) and installer.package_id, and the options replace them.
 Other types need --name and --version. It writes nothing when a file it
 would write exists, unless --force. Add a check block and any arguments the
 type needs, then run makecatalogs.
+
+--item-path and --installer-path are templates over {name}, {version},
+{catalog}, {ext} (the installer's extension, dot included) and {basename},
+for example packages-info/{catalog}/{name}.yaml and
+packages/{name}/{name}-{version}{ext}. With one set, name and version may
+hold only letters, digits, . _ and -. <repo_path>/import.yaml may set
+item_path and installer_path; a flag wins over the file, and the file over
+the defaults. --installer-path replaces --location-prefix, so the two
+cannot be combined on the command line.
 
 Options:
 `
@@ -51,23 +63,34 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 	catalogName := flags.String("catalog", "testing", "catalog the item belongs to")
 	typ := flags.String("type", "", "installer type: msi, exe, ps1, msix or nupkg (default: from the file extension)")
 	prefix := flags.String("location-prefix", "packages/apps", "repo-relative directory the installer is copied under, in <name>/")
+	itemTmpl := flags.String("item-path", "", "item file template under packages-info, ending in .yaml (default packages-info/{name}.yaml)")
+	instTmpl := flags.String("installer-path", "", "installer path template (default <location-prefix>/{name}/{basename})")
 	force := flags.Bool("force", false, "replace an existing installer copy or packages-info file")
 	positional, code := parseArgs(flags, args, 2)
 	if code >= 0 {
 		return code
 	}
 	repo, src := positional[0], positional[1]
+	if err := applyImportConfig(flags, repo, itemTmpl, instTmpl); err != nil {
+		return fail(stderr, err)
+	}
 
 	info, err := importInfo(src, *typ, *name, *ver, *displayName, *catalogName)
 	if err != nil {
 		return fail(stderr, err)
 	}
 	location := path.Join(filepath.ToSlash(*prefix), info.ItemName, filepath.Base(src))
+	infoRel := "packages-info/" + info.ItemName + ".yaml"
+	if *itemTmpl != "" || *instTmpl != "" {
+		if location, infoRel, err = renderPaths(info, src, *itemTmpl, *instTmpl, location, infoRel); err != nil {
+			return fail(stderr, err)
+		}
+	}
 	if err = checkRepoPath(location); err != nil {
 		return fail(stderr, err)
 	}
 	dest := filepath.Join(repo, filepath.FromSlash(location))
-	infoPath := filepath.Join(repo, "packages-info", info.ItemName+".yaml")
+	infoPath := filepath.Join(repo, filepath.FromSlash(infoRel))
 	same, err := samePath(src, dest)
 	if err != nil {
 		return fail(stderr, err)
@@ -93,18 +116,12 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 	if inst.Type == "msi" || inst.Type == "nupkg" {
 		info.Item.Uninstaller = catalog.InstallerItem{Type: inst.Type, Location: location, Hash: hash}
 	}
-	var data bytes.Buffer
-	enc := yaml.NewEncoder(&data)
-	enc.SetIndent(2)
-	err = enc.Encode(info)
-	if err == nil {
-		err = enc.Close()
-	}
+	data, err := encodeItem(info)
 	if err == nil {
 		err = os.MkdirAll(filepath.Dir(infoPath), 0o755)
 	}
 	if err == nil {
-		err = os.WriteFile(infoPath, data.Bytes(), 0o644)
+		err = os.WriteFile(infoPath, data, 0o644)
 	}
 	if err != nil {
 		if !same {
@@ -112,7 +129,7 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 		}
 		return fail(stderr, err)
 	}
-	_, _ = fmt.Fprintf(stdout, "Copied %s\nWrote %s\n", location, filepath.ToSlash(filepath.Join("packages-info", info.ItemName+".yaml")))
+	_, _ = fmt.Fprintf(stdout, "Copied %s\nWrote %s\n", location, infoRel)
 	if inst.Type != "nupkg" {
 		_, _ = fmt.Fprintln(stderr, "note: add a check block (registry, file or script) before publishing; sofcat cannot tell otherwise whether the item is installed")
 	}
@@ -174,6 +191,124 @@ func importInfo(src, typ, name, ver, displayName, catalogName string) (admin.Pac
 		return admin.PackageInfo{}, fmt.Errorf("invalid catalog name %q", catalogName)
 	}
 	return info, nil
+}
+
+// importConfig is <repo>/import.yaml. A key it leaves out keeps the default.
+type importConfig struct {
+	ItemPath      string `yaml:"item_path"`
+	InstallerPath string `yaml:"installer_path"`
+}
+
+// readImportConfig reads the repo's import.yaml; a missing file is no config.
+func readImportConfig(repo string) (importConfig, error) {
+	var cfg importConfig
+	body, err := os.ReadFile(filepath.Join(repo, "import.yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return cfg, nil
+	}
+	if err != nil {
+		return cfg, err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(body))
+	dec.KnownFields(true)
+	if err = dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+		return importConfig{}, fmt.Errorf("import.yaml: %w", err)
+	}
+	return cfg, nil
+}
+
+// applyImportConfig fills the options the command line left unset from the
+// repo's import.yaml. A location prefix on the command line also stands in
+// for the file's installer_path.
+func applyImportConfig(flags *flag.FlagSet, repo string, itemTmpl, instTmpl *string) error {
+	set := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["installer-path"] && set["location-prefix"] {
+		return errors.New("--installer-path replaces --location-prefix; pass one")
+	}
+	cfg, err := readImportConfig(repo)
+	if err != nil {
+		return err
+	}
+	if !set["item-path"] {
+		*itemTmpl = cfg.ItemPath
+	}
+	if !set["installer-path"] && !set["location-prefix"] {
+		*instTmpl = cfg.InstallerPath
+	}
+	return nil
+}
+
+// templateSafe is what a name or version may hold once a template puts it in
+// a path. 5.10.0 takes any name CheckSegment does, so only a template needs it.
+var templateSafe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// renderPaths expands the path templates that are set; the other path keeps
+// its default. The item path must be a .yaml file under packages-info.
+func renderPaths(info admin.PackageInfo, src, itemTmpl, instTmpl, location, itemRel string) (string, string, error) {
+	for what, v := range map[string]string{"item name": info.ItemName, "version": info.Item.Version} {
+		if !templateSafe.MatchString(v) {
+			return "", "", fmt.Errorf("%s %q may hold only letters, digits, . _ and - in a path template", what, v)
+		}
+	}
+	r := strings.NewReplacer("{name}", info.ItemName, "{version}", info.Item.Version, "{catalog}", info.Catalog,
+		"{ext}", filepath.Ext(src), "{basename}", filepath.Base(src))
+	render := func(tmpl string) (string, error) {
+		out := r.Replace(tmpl)
+		if strings.ContainsAny(out, "{}") {
+			return "", fmt.Errorf("path template %q has an unknown {placeholder}", tmpl)
+		}
+		return out, checkRepoPath(out)
+	}
+	var err error
+	if instTmpl != "" {
+		if location, err = render(instTmpl); err != nil {
+			return "", "", err
+		}
+	}
+	if itemTmpl != "" {
+		if itemRel, err = render(itemTmpl); err != nil {
+			return "", "", err
+		}
+		if !strings.HasPrefix(itemRel, "packages-info/") || !strings.HasSuffix(itemRel, ".yaml") {
+			return "", "", fmt.Errorf("item path %q must be a .yaml file under packages-info/", itemRel)
+		}
+	}
+	return location, itemRel, nil
+}
+
+// itemKeyRank orders an item's top-level keys: the identity first, then the
+// content in catalog.Item's order, then check, installer and uninstaller.
+var itemKeyRank = map[string]int{"item_name": 0, "catalog": 1, "version": 2, "check": 4, "installer": 5, "uninstaller": 6}
+
+// encodeItem encodes info with its keys in itemKeyRank order and sequences
+// aligned with their key, as the item files in a repo are written.
+func encodeItem(info admin.PackageInfo) ([]byte, error) {
+	var doc yaml.Node
+	if err := doc.Encode(info); err != nil {
+		return nil, err
+	}
+	pairs := make([][2]*yaml.Node, 0, len(doc.Content)/2)
+	for i := 0; i < len(doc.Content); i += 2 {
+		pairs = append(pairs, [2]*yaml.Node{doc.Content[i], doc.Content[i+1]})
+	}
+	rank := func(p [2]*yaml.Node) int {
+		if r, ok := itemKeyRank[p[0].Value]; ok {
+			return r
+		}
+		return 3
+	}
+	slices.SortStableFunc(pairs, func(a, b [2]*yaml.Node) int { return rank(a) - rank(b) })
+	doc.Content = doc.Content[:0]
+	for _, p := range pairs {
+		doc.Content = append(doc.Content, p[0], p[1])
+	}
+	var data bytes.Buffer
+	enc := yaml.NewEncoder(&data)
+	enc.SetIndent(2)
+	enc.CompactSeqIndent()
+	err := errors.Join(enc.Encode(&doc), enc.Close())
+	return data.Bytes(), err
 }
 
 func isImportType(typ string) bool {
