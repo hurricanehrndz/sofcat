@@ -118,5 +118,10 @@ binary for Linux, macOS and Windows, so the repository's CI does not need a
 Windows runner. Run `makecatalogs --check <repo_path>` as a pull-request
 gate; it fails on a file whose `item_name` is not its file name.
 
+`makecatalogs import <repo_path> <installer>` adds an installer to the
+repository, as `munkiimport` does for Munki. It copies the file in and writes
+its package-info file with the hash; see
+[Add it to the repository](/guides/windows-packages/#add-it-to-the-repository).
+
 [Configuration](/configuration/) lists the annotated example files to start
 from.

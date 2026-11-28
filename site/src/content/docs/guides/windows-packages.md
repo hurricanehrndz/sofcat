@@ -73,6 +73,42 @@ lists every field.
 Ship one format per product. The MSI and the nupkg install to different
 directories, and nothing stops both from landing on one machine.
 
+## Add it to the repository
+
+`makecatalogs import` copies an installer into the repository and writes its
+package-info file, as `munkiimport` does for Munki:
+
+```shell
+$ makecatalogs import repo dist/hello-1.2.0.nupkg
+Copied packages/apps/hello/hello-1.2.0.nupkg
+Wrote packages-info/hello.yaml
+$ makecatalogs import repo dist/hello-1.2.0-x86_64.msi --name hello --version 1.2.0 --display-name Hello
+Copied packages/apps/hello/hello-1.2.0-x86_64.msi
+Wrote packages-info/hello.yaml
+note: add a check block (registry, file or script) before publishing; sofcat cannot tell otherwise whether the item is installed
+```
+
+- The file goes to `<prefix>/<name>/` under the repository, where `<prefix>`
+  is `--location-prefix`, by default `packages/apps`. A file already there is
+  hashed and left in place.
+- The package-info file has the item's `version`, its `catalog` (`--catalog`,
+  by default `testing`), and an `installer` with the `type`, `location` and
+  sha256 `hash`. An `msi` or `nupkg` item gets the same file as its
+  `uninstaller`.
+- The type comes from the extension: `.msi`, `.exe`, `.ps1`, `.msix` or
+  `.nupkg`. `--type` sets it for any other name.
+- A nupkg's `.nuspec` supplies the item name (its id), the version, the
+  `display_name` (its title), the `description`, the `developer` (its
+  authors) and `installer.package_id`, which is all a nupkg item needs.
+  `--name`, `--version` and `--display-name` replace them.
+- Other types need `--name` and `--version`. import does not read MSI or
+  `setup.exe` metadata. Add the `check` block yourself, and any
+  `arguments` an `exe` needs, using the sections below.
+- It refuses to replace an existing copy or package-info file unless you
+  pass `--force`, and it writes nothing when it refuses.
+
+Then run `makecatalogs repo` to compile the catalogs.
+
 ## MSI items
 
 embala's MSI is small on purpose. It installs the files under
