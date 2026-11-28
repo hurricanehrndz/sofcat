@@ -1,0 +1,26 @@
+# <repo>/import.yaml: defaults for makecatalogs import. A flag of the same
+# name beats the file, and the file beats the built-in default. Every key is
+# optional, and a key makecatalogs does not know is an error.
+# See site/src/content/docs/guides/windows-packages.md.
+# item_path: where the item is written, under packages-info/ and ending in
+# .yaml. A template over {name}, {version}, {catalog}, {ext} and {basename}.
+# Default: packages-info/{name}.yaml
+item_path: packages-info/{catalog}/{name}.yaml
+# installer_path: where the installer is copied, same placeholders. Replaces
+# --location-prefix. Default: packages/apps/{name}/{basename}
+installer_path: packages/{name}/{name}-{version}{ext}
+# uninstaller_script_path: where --uninstaller-script copies its ps1.
+# Default: packages/{name}/{name}-{version}-uninstall.ps1
+uninstaller_script_path: packages/{name}/{name}-{version}-uninstall.ps1
+# immutable_installers: never replace an installer or uninstaller script with
+# other bytes, even with --force. Same bytes (or a git-fat stub for them) are
+# reused, and an item in any catalog that already has the installer's
+# location and hash makes the import "unchanged". Default: false
+immutable_installers: true
+# rules: strict applies the per-type rules (exe and ps1 need a check and an
+# uninstaller, an msi gets a registry check, an msix needs an appx check and
+# no uninstaller). Default: empty, no rules.
+rules: strict
+# validate: run the makecatalogs -check on the repo after writing, and undo
+# the import if it fails. Default: false
+validate: true

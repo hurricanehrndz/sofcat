@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -74,6 +75,15 @@ even with --force, which then replaces only the item file. When an item in
 any catalog already has the installer's location and hash, nothing is
 written and the status is unchanged. Put {version} in the installer path, or
 every update is refused.
+
+--rules strict (or rules: strict in import.yaml) refuses what the repo's
+items need to be complete, and writes nothing when it does. An exe or ps1
+needs --check and --uninstaller or --uninstaller-script. An msi given no
+--check gets a registry check on its ProductName and ProductVersion, read
+from its Property table, and keeps its own uninstaller; it is refused when
+the ProductName has a version, a year or the --version in it, since the check
+would match one release only. An msix needs a --check with appx name and
+version, and takes no uninstaller. A nupkg is as without rules.
 
 Options:
 `
@@ -139,6 +149,7 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 	flags.Var(&a.arguments, "argument", "installer argument; repeat for several")
 	flags.Var(&a.successCodes, "success-code", "installer exit code that counts as success; repeat for several")
 	flags.BoolVar(&a.Immutable, "immutable-installers", false, "never replace an installer or uninstaller script with other bytes, even with --force; report an item already in a catalog as unchanged")
+	flags.StringVar(&a.Rules, "rules", "", "per-type rules: strict, or empty for none")
 	flags.BoolVar(&a.Validate, "validate", false, "run the makecatalogs -check on the repo after writing; undo the import if it fails")
 	flags.BoolVar(&a.force, "force", false, "replace an existing installer copy or packages-info file")
 	flags.BoolVar(&a.dryRun, "dry-run", false, "report what would be written, and write nothing")
@@ -198,7 +209,7 @@ func reportImport(a *importArgs, plan *importPlan, err error, stdout, stderr io.
 		}
 		_, _ = fmt.Fprintf(stdout, verb, res.Location, plan.infoRel)
 	}
-	if plan.info.Item.Installer.Type != "nupkg" && a.checkFile == "" {
+	if plan.info.Item.Installer.Type != "nupkg" && reflect.ValueOf(plan.info.Item.Check).IsZero() {
 		_, _ = fmt.Fprintln(stderr, "note: add a check block (registry, file or script) before publishing; sofcat cannot tell otherwise whether the item is installed")
 	}
 	return 0
@@ -241,6 +252,9 @@ func planImport(a *importArgs) (*importPlan, error) {
 		return nil, err
 	}
 	if err = applyItemContent(&info, a.itemFile, a.checkFile, a.displayName); err != nil {
+		return nil, err
+	}
+	if err = checkRules(a, &info); err != nil {
 		return nil, err
 	}
 	var uninst catalog.InstallerItem
@@ -315,6 +329,54 @@ func (p *importPlan) finish(a *importArgs, uninst catalog.InstallerItem, scriptR
 			if _, statErr := os.Lstat(filepath.Join(a.repo, filepath.FromSlash(e))); statErr == nil {
 				return fmt.Errorf("%s exists; pass --force to replace it", filepath.Join(a.repo, filepath.FromSlash(e)))
 			}
+		}
+	}
+	return nil
+}
+
+// versioned matches a product name that carries a version or a year, which a
+// registry check on the name would match for one release only.
+var versioned = regexp.MustCompile(`\d+(\.\d+)+|\b(19|20)\d{2}\b`)
+
+// checkRules applies the per-type rules of --rules strict to the item, and
+// gives an msi without a check a registry check from its Property table.
+func checkRules(a *importArgs, info *admin.PackageInfo) error {
+	switch a.Rules {
+	case "":
+		return nil
+	case "strict":
+	default:
+		return fmt.Errorf("unknown rules %q; use strict or leave it empty", a.Rules)
+	}
+	item := &info.Item
+	hasUninst := a.uninstFile != "" || a.script != ""
+	switch typ := item.Installer.Type; typ {
+	case "exe", "ps1":
+		if reflect.ValueOf(item.Check).IsZero() || !hasUninst {
+			return fmt.Errorf("rules strict: an %s needs --check and --uninstaller or --uninstaller-script", typ)
+		}
+	case "msi":
+		if a.checkFile != "" {
+			return nil
+		}
+		props, err := msiProperties(a.src)
+		if err != nil {
+			return fmt.Errorf("rules strict: %s: %w", filepath.Base(a.src), err)
+		}
+		name, ver := props["ProductName"], props["ProductVersion"]
+		if name == "" || ver == "" {
+			return errors.New("rules strict: the msi has no ProductName or ProductVersion; pass --check")
+		}
+		if versioned.MatchString(name) || strings.Contains(name, item.Version) {
+			return fmt.Errorf("rules strict: the msi's ProductName %q has a version in it, so a registry check on it would match one release only; pass --check", name)
+		}
+		item.Check.Registry = catalog.RegCheck{Name: name, Version: ver}
+	case "msix":
+		if item.Check.Appx.Name == "" || item.Check.Appx.Version == "" {
+			return errors.New("rules strict: an msix needs --check with appx name and version")
+		}
+		if hasUninst {
+			return errors.New("rules strict: an msix takes no uninstaller")
 		}
 	}
 	return nil
@@ -502,6 +564,7 @@ type importConfig struct {
 	InstallerPath         string `yaml:"installer_path"`
 	UninstallerScriptPath string `yaml:"uninstaller_script_path"`
 	Validate              bool   `yaml:"validate"`
+	Rules                 string `yaml:"rules"`
 }
 
 // defaultScriptTmpl is where --uninstaller-script copies the script.
@@ -570,6 +633,9 @@ func applyImportConfig(flags *flag.FlagSet, repo string, opts *importConfig) err
 	}
 	if !set["validate"] {
 		opts.Validate = cfg.Validate
+	}
+	if !set["rules"] {
+		opts.Rules = cfg.Rules
 	}
 	if !set["uninstaller-script-path"] {
 		opts.UninstallerScriptPath = cfg.UninstallerScriptPath

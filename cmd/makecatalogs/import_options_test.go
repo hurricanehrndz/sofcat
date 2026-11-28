@@ -561,3 +561,108 @@ func TestImportImmutableScript(t *testing.T) {
 		t.Errorf("wrote %v", after)
 	}
 }
+
+// The msi fixtures in testdata were built with embala 0.15.0 from a one-file
+// package (hello.txt), by `embala build --config embala.toml --formats msi`.
+// embala.toml names the package hello (display-name "Hello"; hello-year has
+// display-name "Hello 2024"), version 1.2.0, arch x86_64 and sets only
+// [package] and [msi] main-executable and files.
+
+func TestMSIProperties(t *testing.T) {
+	for file, name := range map[string]string{
+		"hello-1.2.0-x86_64.msi":      "Hello",
+		"hello-year-1.2.0-x86_64.msi": "Hello 2024",
+	} {
+		props, err := msiProperties(filepath.Join("testdata", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if props["ProductName"] != name || props["ProductVersion"] != "1.2.0" {
+			t.Errorf("%s: ProductName %q, ProductVersion %q", file, props["ProductName"], props["ProductVersion"])
+		}
+	}
+	if _, err := msiProperties(writeExe(t)); err == nil {
+		t.Error("a file that is not an msi was read")
+	}
+}
+
+// Strict rules refuse an item they cannot vouch for, and the refusal writes
+// nothing.
+func TestImportStrictRefusals(t *testing.T) {
+	check := writeTemp(t, "check.yaml", "registry: {name: Tool}\n")
+	appx := writeTemp(t, "appx.yaml", "appx: {name: Tool, version: 1.0}\n")
+	uninst := writeTemp(t, "u.yaml", "type: exe\n")
+	msix := writeTemp(t, "tool.msix", "x")
+	year, _ := filepath.Abs(filepath.Join("testdata", "hello-year-1.2.0-x86_64.msi"))
+	base := []string{"--name", "hello", "--version", "1.2.0", "--rules", "strict"}
+	for _, tc := range []struct {
+		name string
+		src  string
+		args []string
+		want string
+	}{
+		{"exe without check", writeExe(t), []string{"--uninstaller", uninst}, "needs --check"},
+		{"exe without uninstaller", writeExe(t), []string{"--check", check}, "needs --check"},
+		{"msi with a versioned name", year, nil, `"Hello 2024"`},
+		{"msix with an uninstaller", msix, []string{"--check", appx, "--uninstaller", uninst}, "takes no uninstaller"},
+		{"msix without a check", msix, nil, "needs --check"},
+		{"unknown rules", writeExe(t), []string{"--rules", "lax"}, "unknown rules"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			code, stderr := runImportArgs(repo, tc.src, append(base, tc.args...)...)
+			if code != 1 || !strings.Contains(stderr, tc.want) {
+				t.Fatalf("exit %d, stderr %q, want 1 and %q", code, stderr, tc.want)
+			}
+			if got := snapshot(t, repo); len(got) != 0 {
+				t.Errorf("wrote %v", got)
+			}
+		})
+	}
+}
+
+// Under strict rules an msi gets a registry check from its Property table,
+// and the item is exactly the one the handoff shows.
+func TestImportStrictMSI(t *testing.T) {
+	repo := immutableRepo(t)
+	writeImportYAML(t, repo, "item_path: packages-info/{catalog}/{name}.yaml\ninstaller_path: packages/{name}/{name}-{version}{ext}\nimmutable_installers: true\nrules: strict\n")
+	frag := writeTemp(t, "frag.yaml", "display_name: Hello\n")
+	src, _ := filepath.Abs(filepath.Join("testdata", "hello-1.2.0-x86_64.msi"))
+	code, stdout, stderr := runImportOut(repo, src, append(helloArgs, "--item", frag, "--argument", "ALLUSERS=1")...)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	res := decodeResult(t, stdout)
+	body, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256(body)); res.SHA256 != got {
+		t.Fatalf("sha256 %s, want %s", res.SHA256, got)
+	}
+	want := `item_name: hello
+catalog: testing
+version: 1.2.0
+display_name: Hello
+check:
+  registry:
+    name: Hello
+    version: 1.2.0
+installer:
+  type: msi
+  location: packages/hello/hello-1.2.0.msi
+  hash: ` + res.SHA256 + `
+  arguments:
+  - ALLUSERS=1
+uninstaller:
+  type: msi
+  location: packages/hello/hello-1.2.0.msi
+  hash: ` + res.SHA256 + "\n"
+	data, _ := os.ReadFile(filepath.Join(repo, "packages-info", "testing", "hello.yaml"))
+	if string(data) != want {
+		t.Errorf("item =\n%s\nwant\n%s", data, want)
+	}
+	if !fileExists(repo, "packages/hello/hello-1.2.0.msi") {
+		t.Errorf("wrote %v", snapshot(t, repo))
+	}
+}
