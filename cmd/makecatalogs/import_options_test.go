@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -412,5 +413,151 @@ func TestImportValidateRollsBack(t *testing.T) {
 	good := append(layout(), "--name", "tool", "--version", "1.0", "--validate", "--force")
 	if code, _, stderr = runImportOut(repo, writeExe(t), good...); code != 0 || !fileExists(repo, "packages/tool/tool-1.0.exe") {
 		t.Errorf("exit %d, stderr %q, snapshot %v", code, stderr, snapshot(t, repo))
+	}
+}
+
+// immutableRepo is a repo whose import.yaml sets the neutral layout with
+// immutable installers.
+func immutableRepo(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	writeImportYAML(t, repo, "item_path: packages-info/{catalog}/{name}.yaml\ninstaller_path: packages/{name}/{name}-{version}{ext}\nimmutable_installers: true\n")
+	return repo
+}
+
+func writeMSI(t *testing.T, body string) string {
+	t.Helper()
+	return writeTemp(t, "hello-1.2.0-x86_64.msi", body)
+}
+
+var helloArgs = []string{"--name", "hello", "--version", "1.2.0", "--catalog", "testing", "--json"}
+
+// The same installer imported twice is imported, then unchanged, and the
+// second run writes nothing, --force or not.
+func TestImportImmutableUnchanged(t *testing.T) {
+	repo := immutableRepo(t)
+	src := writeMSI(t, "msi bytes")
+	code, stdout, stderr := runImportOut(repo, src, helloArgs...)
+	if res := decodeResult(t, stdout); code != 0 || res.Status != "imported" || len(res.Paths) != 2 {
+		t.Fatalf("first: exit %d, %+v, %s", code, res, stderr)
+	}
+	before := snapshot(t, repo)
+	for _, extra := range [][]string{nil, {"--force"}, {"--dry-run"}} {
+		code, stdout, _ = runImportOut(repo, src, append(helloArgs, extra...)...)
+		res := decodeResult(t, stdout)
+		if code != 3 || res.Status != "unchanged" || len(res.Paths) != 0 || res.Location != "packages/hello/hello-1.2.0.msi" || res.SHA256 != sha("msi bytes") {
+			t.Errorf("%v: exit %d, %+v", extra, code, res)
+		}
+		if after := snapshot(t, repo); fmt.Sprint(after) != fmt.Sprint(before) {
+			t.Errorf("%v: wrote %v", extra, after)
+		}
+	}
+	// Plain text says so too, with the same exit code.
+	if code, out, _ := runImportOut(repo, src, "--name", "hello", "--version", "1.2.0"); code != 3 || !strings.Contains(out, "Unchanged") {
+		t.Errorf("text: exit %d, %q", code, out)
+	}
+}
+
+// New bytes at an existing path are refused, with or without --force, and
+// nothing changes; a path without {version} says why.
+func TestImportImmutableRefusesNewBytes(t *testing.T) {
+	repo := immutableRepo(t)
+	if code, _, stderr := runImportOut(repo, writeMSI(t, "msi bytes"), helloArgs...); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	before := snapshot(t, repo)
+	changed := writeMSI(t, "other bytes")
+	for _, extra := range [][]string{nil, {"--force"}} {
+		code, stdout, stderr := runImportOut(repo, changed, append(helloArgs, extra...)...)
+		res := decodeResult(t, stdout)
+		if code != 1 || res.Status != "refused" || !strings.Contains(stderr, "other bytes") || len(res.Paths) != 0 {
+			t.Errorf("%v: exit %d, %+v, %q", extra, code, res, stderr)
+		}
+		if after := snapshot(t, repo); fmt.Sprint(after) != fmt.Sprint(before) {
+			t.Errorf("%v: wrote %v", extra, after)
+		}
+	}
+
+	repo = t.TempDir()
+	writeImportYAML(t, repo, "immutable_installers: true\n")
+	args := []string{"--name", "hello", "--version", "1.2.0"}
+	runImportOut(repo, writeMSI(t, "msi bytes"), args...)
+	if code, _, stderr := runImportOut(repo, changed, append(args, "--force")...); code != 1 || !strings.Contains(stderr, "no {version}") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+// A file already holding the bytes, or a git-fat stub of them, is reused:
+// not copied, not in paths. --force then replaces the item file only.
+func TestImportImmutableReuse(t *testing.T) {
+	body := "msi bytes"
+	stub := func(size int) string {
+		return fmt.Sprintf("#$# git-fat %x %20d\n", sha1.Sum([]byte(body)), size)
+	}
+	for _, tc := range []struct {
+		name, existing string
+		ok             bool
+	}{
+		{"same bytes", body, true},
+		{"matching stub", stub(len(body)), true},
+		{"stub of another size", stub(len(body) + 1), false},
+		{"stub of other bytes", "#$# git-fat " + strings.Repeat("0", 40) + " " + fmt.Sprintf("%20d\n", len(body)), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := immutableRepo(t)
+			dest := filepath.Join(repo, "packages", "hello", "hello-1.2.0.msi")
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dest, []byte(tc.existing), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			code, stdout, stderr := runImportOut(repo, writeMSI(t, body), helloArgs...)
+			res := decodeResult(t, stdout)
+			got, _ := os.ReadFile(dest)
+			if string(got) != tc.existing {
+				t.Errorf("installer rewritten: %q", got)
+			}
+			if tc.ok != (code == 0) {
+				t.Fatalf("exit %d, %+v, %s", code, res, stderr)
+			}
+			if tc.ok && fmt.Sprint(res.Paths) != "[packages-info/testing/hello.yaml]" {
+				t.Errorf("paths = %v", res.Paths)
+			}
+		})
+	}
+
+	// An item file that exists is replaced with --force, though the
+	// installer is reused.
+	repo := immutableRepo(t)
+	src := writeMSI(t, body)
+	runImportOut(repo, src, helloArgs...)
+	item := filepath.Join(repo, "packages-info", "testing", "hello.yaml")
+	if err := os.WriteFile(item, []byte("item_name: hello\ncatalog: testing\nversion: 0.1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, _ := runImportOut(repo, src, append(helloArgs, "--force")...)
+	if res := decodeResult(t, stdout); code != 0 || fmt.Sprint(res.Paths) != "[packages-info/testing/hello.yaml]" {
+		t.Errorf("exit %d, %+v", code, res)
+	}
+}
+
+// The uninstaller script is immutable too.
+func TestImportImmutableScript(t *testing.T) {
+	repo := immutableRepo(t)
+	args := []string{"--version", "1.0", "--uninstaller-script-path", "scripts/uninstall.ps1"}
+	if code, _, stderr := runImportOut(repo, writeExe(t), append(args, "--name", "tool", "--uninstaller-script", writeTemp(t, "u.ps1", "one"))...); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	before := snapshot(t, repo)
+	other := writeTemp(t, "u.ps1", "two")
+	// Another item with its own installer path, but the same script path.
+	code, _, stderr := runImportOut(repo, writeExe(t), append(args, "--force", "--name", "tool2", "--uninstaller-script", other)...)
+
+	if code != 1 || !strings.Contains(stderr, "uninstall.ps1") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+	if after := snapshot(t, repo); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("wrote %v", after)
 	}
 }

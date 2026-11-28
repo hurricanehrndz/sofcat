@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"cmp"
+	"crypto/sha1" //nolint:gosec // git-fat names its objects by sha1
 	"crypto/sha256"
 	"encoding/json"
 	"encoding/xml"
@@ -64,6 +65,15 @@ error and 3 for unchanged, with or without --json. --dry-run reports the
 same and writes nothing. --validate (or validate: true in import.yaml) runs
 the makecatalogs -check on the repo after writing; if it fails, the import
 removes the files it copied and puts the item file back as it was.
+
+--immutable-installers (or immutable_installers: true in import.yaml) makes
+an installer and an uninstaller script, once published, permanent: a file
+missing is copied, one with the same bytes (or a git-fat stub for them) is
+reused and not reported as written, and one with other bytes is refused,
+even with --force, which then replaces only the item file. When an item in
+any catalog already has the installer's location and hash, nothing is
+written and the status is unchanged. Put {version} in the installer path, or
+every update is refused.
 
 Options:
 `
@@ -128,6 +138,7 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&a.itemFile, "item", "", "YAML or JSON `file` of item fields to merge (display_name, description, ...)")
 	flags.Var(&a.arguments, "argument", "installer argument; repeat for several")
 	flags.Var(&a.successCodes, "success-code", "installer exit code that counts as success; repeat for several")
+	flags.BoolVar(&a.Immutable, "immutable-installers", false, "never replace an installer or uninstaller script with other bytes, even with --force; report an item already in a catalog as unchanged")
 	flags.BoolVar(&a.Validate, "validate", false, "run the makecatalogs -check on the repo after writing; undo the import if it fails")
 	flags.BoolVar(&a.force, "force", false, "replace an existing installer copy or packages-info file")
 	flags.BoolVar(&a.dryRun, "dry-run", false, "report what would be written, and write nothing")
@@ -146,7 +157,7 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 	}
 
 	plan, err := planImport(&a)
-	if err == nil && !a.dryRun {
+	if err == nil && !a.dryRun && !plan.unchanged {
 		err = plan.apply(a.Validate)
 	}
 	return reportImport(&a, plan, err, stdout, stderr)
@@ -159,9 +170,12 @@ func reportImport(a *importArgs, plan *importPlan, err error, stdout, stderr io.
 	if plan != nil {
 		res.Location, res.SHA256 = plan.files[0].rel, plan.files[0].hash
 	}
-	if err != nil {
+	switch {
+	case err != nil:
 		res.Status, res.Reason = statusRefused, err.Error()
-	} else {
+	case plan.unchanged:
+		res.Status = statusUnchanged
+	default:
 		res.Paths = plan.paths()
 	}
 	if a.json {
@@ -169,6 +183,12 @@ func reportImport(a *importArgs, plan *importPlan, err error, stdout, stderr io.
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "makecatalogs:", err)
+		return importExit[res.Status]
+	}
+	if plan.unchanged {
+		if !a.json {
+			_, _ = fmt.Fprintf(stdout, "Unchanged: an item already has %s with this hash\n", res.Location)
+		}
 		return importExit[res.Status]
 	}
 	if !a.json {
@@ -192,12 +212,13 @@ type importFile struct {
 
 // importPlan is everything import will write, worked out before it writes.
 type importPlan struct {
-	repo     string
-	info     admin.PackageInfo
-	infoRel  string
-	infoPath string
-	data     []byte       // the encoded item
-	files    []importFile // the installer first, then any uninstaller script
+	repo      string
+	info      admin.PackageInfo
+	infoRel   string
+	infoPath  string
+	unchanged bool         // an item in a catalog already has this installer
+	data      []byte       // the encoded item
+	files     []importFile // the installer first, then any uninstaller script
 }
 
 // paths lists what apply writes: the item file, then each file it copies.
@@ -255,9 +276,26 @@ func planImport(a *importArgs) (*importPlan, error) {
 		}
 	}
 
+	return p, p.finish(a, uninst, scriptRel)
+}
+
+// finish applies immutable_installers, then builds the item and refuses what
+// exists. An unchanged plan stops there, with nothing to write.
+func (p *importPlan) finish(a *importArgs, uninst catalog.InstallerItem, scriptRel string) error {
+	location := p.files[0].rel
+	var err error
+	if a.Immutable {
+		if p.unchanged = cataloged(a.repo, location, p.files[0].hash); p.unchanged {
+			return nil
+		}
+		if err = p.reuseOrRefuse(a); err != nil {
+			return err
+		}
+	}
+
 	inst := catalog.InstallerItem{
-		Type: info.Item.Installer.Type, Location: location, Hash: p.files[0].hash,
-		PackageID: info.Item.Installer.PackageID, Arguments: a.arguments, SuccessCodes: a.successCodes,
+		Type: p.info.Item.Installer.Type, Location: location, Hash: p.files[0].hash,
+		PackageID: p.info.Item.Installer.PackageID, Arguments: a.arguments, SuccessCodes: a.successCodes,
 	}
 	p.info.Item.Installer = inst
 	if inst.Type == "msi" || inst.Type == "nupkg" {
@@ -270,16 +308,88 @@ func planImport(a *importArgs) (*importPlan, error) {
 		p.info.Item.Uninstaller = catalog.InstallerItem{Type: "ps1", Location: scriptRel, Hash: p.files[1].hash}
 	}
 	if p.data, err = encodeItem(p.info); err != nil {
-		return nil, err
+		return err
 	}
 	if !a.force {
 		for _, e := range p.paths() {
 			if _, statErr := os.Lstat(filepath.Join(a.repo, filepath.FromSlash(e))); statErr == nil {
-				return p, fmt.Errorf("%s exists; pass --force to replace it", filepath.Join(a.repo, filepath.FromSlash(e)))
+				return fmt.Errorf("%s exists; pass --force to replace it", filepath.Join(a.repo, filepath.FromSlash(e)))
 			}
 		}
 	}
-	return p, nil
+	return nil
+}
+
+// cataloged reports whether an item in any catalog of repo has the installer
+// location and hash. A repo that cannot be read has none.
+func cataloged(repo, location, hash string) bool {
+	set, err := admin.CollectCatalogs(repo)
+	if err != nil {
+		return false
+	}
+	for _, items := range set.Catalogs {
+		for _, it := range items {
+			if it.Installer.Location == location && it.Installer.Hash == hash {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// reuseOrRefuse applies immutable_installers to the files: one that exists
+// with the bytes of its source is kept as it is, and one with other bytes
+// is refused, whatever --force says.
+func (p *importPlan) reuseOrRefuse(a *importArgs) error {
+	for i := range p.files {
+		f := &p.files[i]
+		if _, err := os.Lstat(f.dest); f.same || err != nil {
+			continue
+		}
+		same, err := sameBytes(f.src, f.dest, f.hash)
+		if err != nil {
+			return err
+		}
+		if same {
+			f.same = true
+			continue
+		}
+		msg := fmt.Sprintf("%s exists with other bytes, and immutable_installers never replaces an installer", f.dest)
+		tmpl := a.InstallerPath
+		if i > 0 {
+			tmpl = cmp.Or(a.UninstallerScriptPath, defaultScriptTmpl)
+		}
+		if !strings.Contains(tmpl, "{version}") {
+			msg += "; its path has no {version}, so every update is refused"
+		}
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// gitFatStub is the first line of a git-fat stub: the sha1 and size of the
+// file it stands for.
+var gitFatStub = regexp.MustCompile(`^#\$# git-fat ([0-9a-f]{40}) +(\d+)\n?$`)
+
+// sameBytes reports whether dest holds the bytes of src, whose sha256 is
+// hash, or is a git-fat stub whose sha1 and size are src's. A clone without
+// the fat filter holds stubs, which are never hashed to compare.
+func sameBytes(src, dest, hash string) (bool, error) {
+	head, err := os.ReadFile(dest)
+	if err != nil {
+		return false, err
+	}
+	// Only a short file can be a stub, so a big installer is hashed in a stream below.
+	if m := gitFatStub.FindSubmatch(head); len(head) < 256 && m != nil {
+		body, readErr := os.ReadFile(src)
+		if readErr != nil {
+			return false, readErr
+		}
+		sum := sha1.Sum(body) //nolint:gosec // names a git-fat object; not used for security
+		return fmt.Sprintf("%x", sum) == string(m[1]) && strconv.Itoa(len(body)) == string(m[2]), nil
+	}
+	got, err := copyHashed(dest, "", true)
+	return got == hash, err
 }
 
 // apply writes the plan. With validate it then runs the makecatalogs -check
@@ -387,6 +497,7 @@ func importInfo(src, typ, name, ver, displayName, catalogName string) (admin.Pac
 // importConfig is <repo>/import.yaml. A key it leaves out keeps the default.
 // The flags of the same names fill it in too.
 type importConfig struct {
+	Immutable             bool   `yaml:"immutable_installers"`
 	ItemPath              string `yaml:"item_path"`
 	InstallerPath         string `yaml:"installer_path"`
 	UninstallerScriptPath string `yaml:"uninstaller_script_path"`
@@ -453,6 +564,9 @@ func applyImportConfig(flags *flag.FlagSet, repo string, opts *importConfig) err
 	}
 	if !set["installer-path"] && !set["location-prefix"] {
 		opts.InstallerPath = cfg.InstallerPath
+	}
+	if !set["immutable-installers"] {
+		opts.Immutable = cfg.Immutable
 	}
 	if !set["validate"] {
 		opts.Validate = cfg.Validate
