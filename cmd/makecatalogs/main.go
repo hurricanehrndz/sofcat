@@ -1,7 +1,8 @@
 // Command makecatalogs compiles a SofCat repository's packages-info files
 // into its catalogs, like Munki's makecatalogs. It runs on any platform and
-// reads no agent configuration. Its build, pack, tree-hash and zip-item subcommands
-// build zip items (see site/src/content/docs/zip-items/building.md).
+// reads no agent configuration. Its import subcommand adds an installer to a
+// repository, like munkiimport, and its build, pack, tree-hash and zip-item
+// subcommands build zip items (see site/src/content/docs/zip-items/building.md).
 package main
 
 import (
@@ -17,7 +18,7 @@ import (
 )
 
 const usage = `Usage: makecatalogs [options] <repo_path>
-       makecatalogs build|pack|tree-hash|zip-item ... (-h for each)
+       makecatalogs build|import|pack|tree-hash|zip-item ... (-h for each)
 
 Compiles <repo_path>/packages-info/*.yaml into <repo_path>/catalogs/.
 With a <repo_path>/categorize.yaml and SOFCAT_AI_API_KEY set, items without
@@ -31,6 +32,7 @@ Options:
 // collides with one unless it is spelled exactly like it; use ./pack then.
 var subcommands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"build":     runBuild,
+	"import":    runImport,
 	"pack":      runPack,
 	"tree-hash": runTreeHash,
 	"zip-item":  runZipItem,

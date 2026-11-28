@@ -133,6 +133,12 @@ makecatalogs [--check] <repo_path>
   package repo.
 - Exit codes are `0` for success, `1` for any error (or any problem under
   `--check`) and `2` for a usage error.
+- `makecatalogs import <repo_path> <installer>` adds an `.msi`, `.exe`,
+  `.ps1`, `.msix` or `.nupkg` to a repo, like Munki's `munkiimport`. It
+  copies the file under `packages/apps/<name>/` and writes its
+  `packages-info/<name>.yaml` with the hash and version, reading a nupkg's
+  nuspec for them. See
+  [Windows packages](https://sofcat.app/guides/windows-packages/#add-it-to-the-repository).
 - `makecatalogs build <source> -o <out>` builds a whole repo, zip items
   included, from item files and trees, then compiles and checks it. See
   [Building zip items](https://sofcat.app/zip-items/building/).
