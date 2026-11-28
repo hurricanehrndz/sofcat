@@ -742,34 +742,102 @@ func TestImportRollbackRestoresReplacedFiles(t *testing.T) {
 	}
 }
 
-// An unchanged item still checks its uninstaller script: another script at
-// an existing path is refused, and a new one is imported.
-func TestImportImmutableUnchangedChecksScript(t *testing.T) {
+// A release already published stays unchanged whatever uninstaller script
+// comes with it: an unattended importer re-runs it with the script edited
+// since, which ships with the next version. A write still checks the script.
+func TestImportImmutableUnchangedIgnoresScript(t *testing.T) {
+	check := writeTemp(t, "check.yaml", "registry: {name: Hello}\n")
+	a, b := writeTemp(t, "a.ps1", "a"), writeTemp(t, "b.ps1", "b")
+	imp := func(repo, src, ver, script string) (int, importResult, string) {
+		code, stdout, stderr := runImportOut(repo, src, "--name", "hello", "--version", ver, "--catalog", "testing",
+			"--check", check, "--uninstaller-script", script, "--force", "--json")
+		return code, decodeResult(t, stdout), stderr
+	}
+	scriptRel := "packages/hello/hello-1.2.0-uninstall.ps1"
+	exe := writeExe(t)
 	repo := immutableRepo(t)
-	src := writeExe(t)
-	args := []string{"--name", "tool", "--version", "1.0", "--uninstaller-script-path", "scripts/{name}-{version}.ps1", "--force"}
-	if code, _, stderr := runImportOut(repo, src, append(args, "--uninstaller-script", writeTemp(t, "u.ps1", "one"))...); code != 0 {
-		t.Fatalf("exit %d: %s", code, stderr)
+	if code, res, stderr := imp(repo, exe, "1.2.0", a); code != 0 || res.Status != "imported" {
+		t.Fatalf("first: exit %d, %+v, %s", code, res, stderr)
 	}
 	before := snapshot(t, repo)
-	if code, _, _ := runImportOut(repo, src, append(args, "--uninstaller-script", writeTemp(t, "u.ps1", "one"))...); code != 3 {
-		t.Errorf("same script: exit %d, want 3", code)
-	}
-	code, _, stderr := runImportOut(repo, src, append(args, "--uninstaller-script", writeTemp(t, "u.ps1", "two"))...)
-	if code != 1 || !strings.Contains(stderr, "uninstaller script") {
-		t.Errorf("other script: exit %d, stderr %q", code, stderr)
+	if code, res, stderr := imp(repo, exe, "1.2.0", b); code != 3 || res.Status != "unchanged" || len(res.Paths) != 0 {
+		t.Errorf("edited script: exit %d, %+v, %s", code, res, stderr)
 	}
 	if after := snapshot(t, repo); fmt.Sprint(after) != fmt.Sprint(before) {
-		t.Errorf("wrote %v", after)
+		t.Errorf("edited script wrote %v", after)
+	}
+	if got, _ := os.ReadFile(filepath.Join(repo, filepath.FromSlash(scriptRel))); string(got) != "a" {
+		t.Errorf("%s = %q, want a.ps1's bytes", scriptRel, got)
+	}
+	// Nor do the other inputs decide it: no --force, a check that no longer
+	// parses, a script that is gone, another script path, strict rules or a
+	// dry run with --validate.
+	broken := writeTemp(t, "broken.yaml", "registry: [\n")
+	for _, extra := range [][]string{
+		{"--uninstaller-script", b},
+		{"--check", broken, "--uninstaller-script", filepath.Join(t.TempDir(), "gone.ps1")},
+		{"--uninstaller-script-path", "scripts/{name}.ps1", "--uninstaller-script", b},
+		{"--rules", "strict", "--dry-run", "--validate"},
+	} {
+		code, stdout, stderr := runImportOut(repo, exe, append(slices.Clone(helloArgs), extra...)...)
+		if res := decodeResult(t, stdout); code != 3 || res.Status != "unchanged" {
+			t.Errorf("%v: exit %d, %+v, %s", extra, code, res, stderr)
+		}
+	}
+	if after := snapshot(t, repo); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("other inputs wrote %v", after)
+	}
+	if code, res, stderr := imp(repo, writeTemp(t, "setup.exe", "MZ other"), "1.2.0", b); code != 1 || res.Status != "refused" || !strings.Contains(stderr, "never replaces an installer") {
+		t.Errorf("other installer bytes: exit %d, %+v, %s", code, res, stderr)
+	}
+	if code, res, stderr := imp(repo, exe, "1.2.1", b); code != 0 || res.Status != "imported" || !slices.Contains(res.Paths, "packages/hello/hello-1.2.1-uninstall.ps1") {
+		t.Errorf("next version: exit %d, %+v, %s", code, res, stderr)
 	}
 
+	// The installer in a clone without the fat filter is a stub.
 	repo = immutableRepo(t)
-	if c, _, e := runImportOut(repo, src, "--name", "tool", "--version", "1.0"); c != 0 {
-		t.Fatalf("exit %d: %s", c, e)
+	if code, _, stderr := imp(repo, exe, "1.2.0", a); code != 0 {
+		t.Fatalf("first: exit %d, %s", code, stderr)
 	}
-	code, _, stderr = runImportOut(repo, src, append(args, "--uninstaller-script", writeTemp(t, "u.ps1", "one"))...)
-	if code != 0 || !fileExists(repo, "scripts/tool-1.0.ps1") {
-		t.Errorf("new script: exit %d, stderr %q", code, stderr)
+	stub := fmt.Sprintf("#$# git-fat %x %20d\n", sha1.Sum([]byte("MZ")), len("MZ"))
+	if err := os.WriteFile(filepath.Join(repo, "packages", "hello", "hello-1.2.0.exe"), []byte(stub), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, res, stderr := imp(repo, exe, "1.2.0", b); code != 3 || res.Status != "unchanged" {
+		t.Errorf("stub: exit %d, %+v, %s", code, res, stderr)
+	}
+
+	// A script first supplied after the release is not added to it either.
+	repo = immutableRepo(t)
+	if code, _, stderr := runImportOut(repo, exe, helloArgs...); code != 0 {
+		t.Fatalf("first: exit %d, %s", code, stderr)
+	}
+	if code, res, stderr := imp(repo, exe, "1.2.0", a); code != 3 || res.Status != "unchanged" || fileExists(repo, scriptRel) {
+		t.Errorf("late script: exit %d, %+v, %s", code, res, stderr)
+	}
+
+	// An installer gone from the repo is a write: it is copied back.
+	repo = immutableRepo(t)
+	if code, _, stderr := imp(repo, exe, "1.2.0", a); code != 0 {
+		t.Fatalf("first: exit %d, %s", code, stderr)
+	}
+	if err := os.Remove(filepath.Join(repo, "packages", "hello", "hello-1.2.0.exe")); err != nil {
+		t.Fatal(err)
+	}
+	if code, res, stderr := imp(repo, exe, "1.2.0", a); code != 0 || !fileExists(repo, "packages/hello/hello-1.2.0.exe") {
+		t.Errorf("missing installer: exit %d, %+v, %s", code, res, stderr)
+	}
+
+	// An item without this installer is a write, so the script is checked.
+	repo = immutableRepo(t)
+	if code, _, stderr := imp(repo, exe, "1.2.0", a); code != 0 {
+		t.Fatalf("first: exit %d, %s", code, stderr)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "packages-info", "testing", "hello.yaml"), []byte("item_name: hello\ncatalog: testing\nversion: 1.2.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, res, stderr := imp(repo, exe, "1.2.0", b); code != 1 || !strings.Contains(stderr, "uninstaller script") {
+		t.Errorf("uncataloged: exit %d, %+v, %s", code, res, stderr)
 	}
 }
 
