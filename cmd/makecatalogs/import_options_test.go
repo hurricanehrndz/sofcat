@@ -213,3 +213,96 @@ uninstaller:
 		t.Errorf("item =\n%s\nwant\n%s", got, want)
 	}
 }
+
+func writeTemp(t *testing.T, name, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// The content options fill the item; a fragment beats a nuspec and an
+// option beats the fragment.
+func TestImportItemContent(t *testing.T) {
+	repo := t.TempDir()
+	src := writeNupkg(t, t.TempDir(), "hello", "1.2.0")
+	frag := writeTemp(t, "frag.yaml", "display_name: Fragment Name\ndescription: From fragment\ndependencies: [base]\nblocking_apps: [hello.exe]\nrestart_action: RequireRestart\n")
+	check := writeTemp(t, "check.yaml", "registry:\n  name: Hello\n  version: 1.2.0\n")
+	uninst := writeTemp(t, "uninst.json", `{"type": "exe", "location": "packages/x/u.exe", "hash": "abc"}`)
+	code, stderr := runImportArgs(repo, src, "--item", frag, "--check", check, "--uninstaller", uninst,
+		"--display-name", "Flag Name", "--argument", "/S", "--argument", "ALLUSERS=1", "--success-code", "3010", "--success-code", "1641")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	it := readInfo(t, repo, "hello").Item
+	if it.DisplayName != "Flag Name" || it.Description != "From fragment" || it.Developer != "Example Corp" ||
+		fmt.Sprint(it.Dependencies, it.BlockingApps) != "[base] [hello.exe]" || it.RestartAction != "RequireRestart" {
+		t.Errorf("item = %+v", it)
+	}
+	if it.Check.Registry.Name != "Hello" || it.Check.Registry.Version != "1.2.0" {
+		t.Errorf("check = %+v", it.Check)
+	}
+	if fmt.Sprint(it.Installer.Arguments, it.Installer.SuccessCodes) != "[/S ALLUSERS=1] [3010 1641]" {
+		t.Errorf("installer = %+v", it.Installer)
+	}
+	if it.Uninstaller.Type != "exe" || it.Uninstaller.Location != "packages/x/u.exe" {
+		t.Errorf("uninstaller = %+v", it.Uninstaller)
+	}
+}
+
+// An uninstaller script is copied under its template, hashed and referenced
+// as a ps1 uninstaller; import.yaml may move it.
+func TestImportUninstallerScript(t *testing.T) {
+	script := writeTemp(t, "remove.ps1", "Remove-Thing\n")
+	base := []string{"--name", "tool", "--version", "1.0", "--uninstaller-script", script}
+	for _, tc := range []struct{ file, want string }{
+		{"", "packages/tool/tool-1.0-uninstall.ps1"},
+		{"uninstaller_script_path: scripts/{name}/{basename}\n", "scripts/tool/remove.ps1"},
+	} {
+		repo := t.TempDir()
+		if tc.file != "" {
+			writeImportYAML(t, repo, tc.file)
+		}
+		if code, stderr := runImportArgs(repo, writeExe(t), base...); code != 0 {
+			t.Fatalf("exit %d: %s", code, stderr)
+		}
+		un := readInfo(t, repo, "tool").Item.Uninstaller
+		if un.Type != "ps1" || un.Location != tc.want || un.Hash != sha("Remove-Thing\n") || !fileExists(repo, tc.want) {
+			t.Errorf("uninstaller = %+v, snapshot %v", un, snapshot(t, repo))
+		}
+	}
+}
+
+// Content options that cannot apply refuse with nothing written.
+func TestImportContentRefusalsWriteNothing(t *testing.T) {
+	badFrag := writeTemp(t, "bad.yaml", "display_name: X\nversion: 9.9\n")
+	badCheck := writeTemp(t, "check.yaml", "chekc: {name: x}\n")
+	script := writeTemp(t, "remove.ps1", "x")
+	uninst := writeTemp(t, "u.yaml", "type: exe\n")
+	base := []string{"--name", "tool", "--version", "1.0"}
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		want string
+	}{
+		{"fragment key", []string{"--item", badFrag}, 1, `"version" cannot be set`},
+		{"check typo", []string{"--check", badCheck}, 1, "chekc"},
+		{"missing fragment", []string{"--item", filepath.Join(t.TempDir(), "none")}, 1, "no such file"},
+		{"both uninstallers", []string{"--uninstaller", uninst, "--uninstaller-script", script}, 2, "cannot be combined"},
+		{"bad success code", []string{"--success-code", "x"}, 2, "invalid value"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			code, stderr := runImportArgs(repo, writeExe(t), append(base, tc.args...)...)
+			if code != tc.code || !strings.Contains(stderr, tc.want) {
+				t.Fatalf("exit %d, stderr %q, want %d and %q", code, stderr, tc.code, tc.want)
+			}
+			if got := snapshot(t, repo); len(got) != 0 {
+				t.Errorf("wrote %v", got)
+			}
+		})
+	}
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/xml"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hurricanehrndz/sofcat/pkg/admin"
@@ -43,6 +45,17 @@ item_path and installer_path; a flag wins over the file, and the file over
 the defaults. --installer-path replaces --location-prefix, so the two
 cannot be combined on the command line.
 
+--check and --uninstaller take a YAML or JSON file holding the block's
+contents (for example registry: {name: Hello}). --uninstaller-script copies
+a ps1 under --uninstaller-script-path (default
+packages/{name}/{name}-{version}-uninstall.ps1, also an import.yaml key
+uninstaller_script_path) and makes it the uninstaller; it cannot be combined
+with --uninstaller. --argument and --success-code, each repeatable, set the
+installer's. --item takes a YAML or JSON file with display_name, description,
+developer, category, icon_name, dependencies, blocking_apps, restart_action,
+preinstall_script and postinstall_script; it beats a nuspec and the options
+beat it.
+
 Options:
 `
 
@@ -55,85 +68,178 @@ var importTypes = map[string]string{
 	".nupkg": "nupkg",
 }
 
+// importArgs is what the command line and import.yaml say.
+type importArgs struct {
+	importConfig
+	repo, src                     string
+	name, ver, displayName        string
+	catalog, typ, prefix          string
+	checkFile, uninstFile, script string
+	itemFile                      string
+	arguments                     stringList
+	successCodes                  intList
+	force                         bool
+}
+
 func runImport(args []string, stdout, stderr io.Writer) int {
 	flags := newFlagSet("import", importUsage, stderr)
-	name := flags.String("name", "", "item_name (default: a nupkg's id)")
-	ver := flags.String("version", "", "item version (default: a nupkg's version)")
-	displayName := flags.String("display-name", "", "display_name (default: a nupkg's title)")
-	catalogName := flags.String("catalog", "testing", "catalog the item belongs to")
-	typ := flags.String("type", "", "installer type: msi, exe, ps1, msix or nupkg (default: from the file extension)")
-	prefix := flags.String("location-prefix", "packages/apps", "repo-relative directory the installer is copied under, in <name>/")
-	itemTmpl := flags.String("item-path", "", "item file template under packages-info, ending in .yaml (default packages-info/{name}.yaml)")
-	instTmpl := flags.String("installer-path", "", "installer path template (default <location-prefix>/{name}/{basename})")
-	force := flags.Bool("force", false, "replace an existing installer copy or packages-info file")
+	var a importArgs
+	flags.StringVar(&a.name, "name", "", "item_name (default: a nupkg's id)")
+	flags.StringVar(&a.ver, "version", "", "item version (default: a nupkg's version)")
+	flags.StringVar(&a.displayName, "display-name", "", "display_name (default: a nupkg's title)")
+	flags.StringVar(&a.catalog, "catalog", "testing", "catalog the item belongs to")
+	flags.StringVar(&a.typ, "type", "", "installer type: msi, exe, ps1, msix or nupkg (default: from the file extension)")
+	flags.StringVar(&a.prefix, "location-prefix", "packages/apps", "repo-relative directory the installer is copied under, in <name>/")
+	flags.StringVar(&a.ItemPath, "item-path", "", "item file template under packages-info, ending in .yaml (default packages-info/{name}.yaml)")
+	flags.StringVar(&a.InstallerPath, "installer-path", "", "installer path template (default <location-prefix>/{name}/{basename})")
+	flags.StringVar(&a.UninstallerScriptPath, "uninstaller-script-path", "", "uninstaller script path template (default "+defaultScriptTmpl+")")
+	flags.StringVar(&a.checkFile, "check", "", "YAML or JSON `file` holding the item's check block")
+	flags.StringVar(&a.uninstFile, "uninstaller", "", "YAML or JSON `file` holding the item's uninstaller block")
+	flags.StringVar(&a.script, "uninstaller-script", "", "ps1 `file` to copy and use as the uninstaller")
+	flags.StringVar(&a.itemFile, "item", "", "YAML or JSON `file` of item fields to merge (display_name, description, ...)")
+	flags.Var(&a.arguments, "argument", "installer argument; repeat for several")
+	flags.Var(&a.successCodes, "success-code", "installer exit code that counts as success; repeat for several")
+	flags.BoolVar(&a.force, "force", false, "replace an existing installer copy or packages-info file")
 	positional, code := parseArgs(flags, args, 2)
 	if code >= 0 {
 		return code
 	}
-	repo, src := positional[0], positional[1]
-	if err := applyImportConfig(flags, repo, itemTmpl, instTmpl); err != nil {
+	a.repo, a.src = positional[0], positional[1]
+	if a.script != "" && a.uninstFile != "" {
+		_, _ = fmt.Fprintln(stderr, "makecatalogs: --uninstaller and --uninstaller-script cannot be combined")
+		return 2
+	}
+	if err := applyImportConfig(flags, a.repo, &a.importConfig); err != nil {
 		return fail(stderr, err)
 	}
 
-	info, err := importInfo(src, *typ, *name, *ver, *displayName, *catalogName)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	location := path.Join(filepath.ToSlash(*prefix), info.ItemName, filepath.Base(src))
-	infoRel := "packages-info/" + info.ItemName + ".yaml"
-	if *itemTmpl != "" || *instTmpl != "" {
-		if location, infoRel, err = renderPaths(info, src, *itemTmpl, *instTmpl, location, infoRel); err != nil {
-			return fail(stderr, err)
-		}
-	}
-	if err = checkRepoPath(location); err != nil {
-		return fail(stderr, err)
-	}
-	dest := filepath.Join(repo, filepath.FromSlash(location))
-	infoPath := filepath.Join(repo, filepath.FromSlash(infoRel))
-	same, err := samePath(src, dest)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	if !*force {
-		existing := []string{infoPath}
-		if !same {
-			existing = append(existing, dest)
-		}
-		for _, p := range existing {
-			if _, statErr := os.Lstat(p); statErr == nil {
-				return fail(stderr, fmt.Errorf("%s exists; pass --force to replace it", p))
-			}
-		}
-	}
-
-	hash, err := copyHashed(src, dest, same)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	inst := catalog.InstallerItem{Type: info.Item.Installer.Type, Location: location, Hash: hash, PackageID: info.Item.Installer.PackageID}
-	info.Item.Installer = inst
-	if inst.Type == "msi" || inst.Type == "nupkg" {
-		info.Item.Uninstaller = catalog.InstallerItem{Type: inst.Type, Location: location, Hash: hash}
-	}
-	data, err := encodeItem(info)
+	plan, err := planImport(&a)
 	if err == nil {
-		err = os.MkdirAll(filepath.Dir(infoPath), 0o755)
-	}
-	if err == nil {
-		err = os.WriteFile(infoPath, data, 0o644)
+		err = plan.apply(a.force)
 	}
 	if err != nil {
-		if !same {
-			_ = os.Remove(dest)
-		}
 		return fail(stderr, err)
 	}
-	_, _ = fmt.Fprintf(stdout, "Copied %s\nWrote %s\n", location, infoRel)
-	if inst.Type != "nupkg" {
+	_, _ = fmt.Fprintf(stdout, "Copied %s\nWrote %s\n", plan.files[0].rel, plan.infoRel)
+	if plan.info.Item.Installer.Type != "nupkg" && a.checkFile == "" {
 		_, _ = fmt.Fprintln(stderr, "note: add a check block (registry, file or script) before publishing; sofcat cannot tell otherwise whether the item is installed")
 	}
 	return 0
+}
+
+// importFile is a file import copies into the repo.
+type importFile struct {
+	src, rel, dest, hash string
+	same                 bool // src already is dest
+}
+
+// importPlan is everything import will write, worked out before it writes.
+type importPlan struct {
+	info     admin.PackageInfo
+	infoRel  string
+	infoPath string
+	data     []byte       // the encoded item
+	files    []importFile // the installer first, then any uninstaller script
+}
+
+// planImport checks the arguments and works out the files and the item,
+// writing nothing.
+func planImport(a *importArgs) (*importPlan, error) {
+	info, err := importInfo(a.src, a.typ, a.name, a.ver, a.displayName, a.catalog)
+	if err != nil {
+		return nil, err
+	}
+	if err = applyItemContent(&info, a.itemFile, a.checkFile, a.displayName); err != nil {
+		return nil, err
+	}
+	var uninst catalog.InstallerItem
+	if a.uninstFile != "" {
+		if err = readBlock(a.uninstFile, &uninst); err != nil {
+			return nil, err
+		}
+	}
+	location := path.Join(filepath.ToSlash(a.prefix), info.ItemName, filepath.Base(a.src))
+	infoRel := "packages-info/" + info.ItemName + ".yaml"
+	scriptRel := ""
+	if a.ItemPath != "" || a.InstallerPath != "" || a.script != "" {
+		if scriptRel, location, infoRel, err = renderPaths(info, a.src, a.script, a.importConfig, location, infoRel); err != nil {
+			return nil, err
+		}
+	}
+	if err = checkRepoPath(location); err != nil {
+		return nil, err
+	}
+	p := &importPlan{info: info, infoRel: infoRel, infoPath: filepath.Join(a.repo, filepath.FromSlash(infoRel))}
+	p.files = []importFile{{src: a.src, rel: location}}
+	if scriptRel != "" {
+		p.files = append(p.files, importFile{src: a.script, rel: scriptRel})
+	}
+	for i := range p.files {
+		f := &p.files[i]
+		f.dest = filepath.Join(a.repo, filepath.FromSlash(f.rel))
+		if f.same, err = samePath(f.src, f.dest); err != nil {
+			return nil, err
+		}
+		if f.hash, err = copyHashed(f.src, "", true); err != nil {
+			return nil, err
+		}
+	}
+
+	inst := catalog.InstallerItem{
+		Type: info.Item.Installer.Type, Location: location, Hash: p.files[0].hash,
+		PackageID: info.Item.Installer.PackageID, Arguments: a.arguments, SuccessCodes: a.successCodes,
+	}
+	p.info.Item.Installer = inst
+	if inst.Type == "msi" || inst.Type == "nupkg" {
+		p.info.Item.Uninstaller = catalog.InstallerItem{Type: inst.Type, Location: location, Hash: inst.Hash}
+	}
+	if a.uninstFile != "" {
+		p.info.Item.Uninstaller = uninst
+	}
+	if scriptRel != "" {
+		p.info.Item.Uninstaller = catalog.InstallerItem{Type: "ps1", Location: scriptRel, Hash: p.files[1].hash}
+	}
+	p.data, err = encodeItem(p.info)
+	return p, err
+}
+
+// apply writes the plan. Without force it refuses to replace a file. A
+// failure removes the files it copied, so the repo is as it was.
+func (p *importPlan) apply(force bool) (err error) {
+	if !force {
+		existing := []string{p.infoPath}
+		for _, f := range p.files {
+			if !f.same {
+				existing = append(existing, f.dest)
+			}
+		}
+		for _, e := range existing {
+			if _, statErr := os.Lstat(e); statErr == nil {
+				return fmt.Errorf("%s exists; pass --force to replace it", e)
+			}
+		}
+	}
+	var copied []string
+	defer func() {
+		if err != nil {
+			for _, c := range copied {
+				_ = os.Remove(c)
+			}
+		}
+	}()
+	for _, f := range p.files {
+		if f.same {
+			continue
+		}
+		if _, err = copyHashed(f.src, f.dest, false); err != nil {
+			return err
+		}
+		copied = append(copied, f.dest)
+	}
+	if err = os.MkdirAll(filepath.Dir(p.infoPath), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p.infoPath, p.data, 0o644)
 }
 
 // importInfo builds the item import writes, from the nuspec of a nupkg and
@@ -194,9 +300,37 @@ func importInfo(src, typ, name, ver, displayName, catalogName string) (admin.Pac
 }
 
 // importConfig is <repo>/import.yaml. A key it leaves out keeps the default.
+// The flags of the same names fill it in too.
 type importConfig struct {
-	ItemPath      string `yaml:"item_path"`
-	InstallerPath string `yaml:"installer_path"`
+	ItemPath              string `yaml:"item_path"`
+	InstallerPath         string `yaml:"installer_path"`
+	UninstallerScriptPath string `yaml:"uninstaller_script_path"`
+}
+
+// defaultScriptTmpl is where --uninstaller-script copies the script.
+const defaultScriptTmpl = "packages/{name}/{name}-{version}-uninstall.ps1"
+
+// decodeStrict decodes YAML or JSON into v, refusing a key v does not have.
+// Empty input leaves v as it is.
+func decodeStrict(body []byte, v any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(body))
+	dec.KnownFields(true)
+	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
+}
+
+// readBlock decodes the check or uninstaller block in the file at name.
+func readBlock(name string, v any) error {
+	body, err := os.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	if err = decodeStrict(body, v); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
 }
 
 // readImportConfig reads the repo's import.yaml; a missing file is no config.
@@ -209,18 +343,16 @@ func readImportConfig(repo string) (importConfig, error) {
 	if err != nil {
 		return cfg, err
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(body))
-	dec.KnownFields(true)
-	if err = dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+	if err = decodeStrict(body, &cfg); err != nil {
 		return importConfig{}, fmt.Errorf("import.yaml: %w", err)
 	}
 	return cfg, nil
 }
 
-// applyImportConfig fills the options the command line left unset from the
-// repo's import.yaml. A location prefix on the command line also stands in
-// for the file's installer_path.
-func applyImportConfig(flags *flag.FlagSet, repo string, itemTmpl, instTmpl *string) error {
+// applyImportConfig fills the options the command line left unset in opts
+// from the repo's import.yaml. A location prefix on the command line also
+// stands in for the file's installer_path.
+func applyImportConfig(flags *flag.FlagSet, repo string, opts *importConfig) error {
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	if set["installer-path"] && set["location-prefix"] {
@@ -231,11 +363,118 @@ func applyImportConfig(flags *flag.FlagSet, repo string, itemTmpl, instTmpl *str
 		return err
 	}
 	if !set["item-path"] {
-		*itemTmpl = cfg.ItemPath
+		opts.ItemPath = cfg.ItemPath
 	}
 	if !set["installer-path"] && !set["location-prefix"] {
-		*instTmpl = cfg.InstallerPath
+		opts.InstallerPath = cfg.InstallerPath
 	}
+	if !set["uninstaller-script-path"] {
+		opts.UninstallerScriptPath = cfg.UninstallerScriptPath
+	}
+	return nil
+}
+
+// itemFragmentKeys are the item fields --item may set.
+var itemFragmentKeys = []string{
+	"display_name", "description", "developer", "category", "icon_name",
+	"dependencies", "blocking_apps", "restart_action", "preinstall_script", "postinstall_script",
+}
+
+// readFragment reads the --item file: YAML or JSON holding only
+// itemFragmentKeys. The keys are checked on the node first so that the error
+// names the offending key, not just a decode failure.
+func readFragment(name string) (catalog.Item, error) {
+	var item catalog.Item
+	body, err := os.ReadFile(name)
+	if err != nil {
+		return item, err
+	}
+	var doc yaml.Node
+	if err = yaml.Unmarshal(body, &doc); err != nil {
+		return item, fmt.Errorf("%s: %w", name, err)
+	}
+	if doc.Kind == 0 {
+		return item, nil
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return item, fmt.Errorf("%s: must be a mapping of item fields", name)
+	}
+	for i := 0; i < len(root.Content); i += 2 {
+		if k := root.Content[i].Value; !slices.Contains(itemFragmentKeys, k) {
+			return item, fmt.Errorf("%s: %q cannot be set by --item; it may hold only %s", name, k, strings.Join(itemFragmentKeys, ", "))
+		}
+	}
+	if err = root.Decode(&item); err != nil {
+		return item, fmt.Errorf("%s: %w", name, err)
+	}
+	return item, nil
+}
+
+// applyItemContent sets the item's fragment and check from their files.
+// Precedence is nuspec, then fragment, then the options, so an explicit
+// --display-name still wins.
+func applyItemContent(info *admin.PackageInfo, itemFile, checkFile, displayName string) error {
+	if itemFile != "" {
+		frag, err := readFragment(itemFile)
+		if err != nil {
+			return err
+		}
+		dst := &info.Item
+		for _, f := range []struct {
+			dst *string
+			src string
+		}{
+			{&dst.DisplayName, frag.DisplayName},
+			{&dst.Description, frag.Description},
+			{&dst.Developer, frag.Developer},
+			{&dst.Category, frag.Category},
+			{&dst.IconName, frag.IconName},
+			{&dst.RestartAction, frag.RestartAction},
+			{&dst.PreScript, frag.PreScript},
+			{&dst.PostScript, frag.PostScript},
+		} {
+			if f.src != "" {
+				*f.dst = f.src
+			}
+		}
+		if frag.Dependencies != nil {
+			dst.Dependencies = frag.Dependencies
+		}
+		if frag.BlockingApps != nil {
+			dst.BlockingApps = frag.BlockingApps
+		}
+	}
+	if displayName != "" {
+		info.Item.DisplayName = displayName
+	}
+	if checkFile != "" {
+		return readBlock(checkFile, &info.Item.Check)
+	}
+	return nil
+}
+
+// stringList is a repeatable string flag.
+type stringList []string
+
+func (l *stringList) String() string { return strings.Join(*l, ",") }
+
+func (l *stringList) Set(v string) error {
+	*l = append(*l, v)
+	return nil
+}
+
+// intList is a repeatable integer flag.
+type intList []int
+
+func (l *intList) String() string { return fmt.Sprint([]int(*l)) }
+
+func (l *intList) Set(v string) error {
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return err
+	}
+	*l = append(*l, n)
 	return nil
 }
 
@@ -243,38 +482,47 @@ func applyImportConfig(flags *flag.FlagSet, repo string, itemTmpl, instTmpl *str
 // a path. 5.10.0 takes any name CheckSegment does, so only a template needs it.
 var templateSafe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// renderPaths expands the path templates that are set; the other path keeps
-// its default. The item path must be a .yaml file under packages-info.
-func renderPaths(info admin.PackageInfo, src, itemTmpl, instTmpl, location, itemRel string) (string, string, error) {
+// renderPaths expands the path templates that are set, and the uninstaller
+// script's when script is; the other paths keep their defaults. It returns
+// the script path ("" without a script), the installer location and the item
+// path, which must be a .yaml file under packages-info.
+func renderPaths(info admin.PackageInfo, src, script string, opts importConfig, location, itemRel string) (string, string, string, error) {
 	for what, v := range map[string]string{"item name": info.ItemName, "version": info.Item.Version} {
 		if !templateSafe.MatchString(v) {
-			return "", "", fmt.Errorf("%s %q may hold only letters, digits, . _ and - in a path template", what, v)
+			return "", "", "", fmt.Errorf("%s %q may hold only letters, digits, . _ and - in a path template", what, v)
 		}
 	}
-	r := strings.NewReplacer("{name}", info.ItemName, "{version}", info.Item.Version, "{catalog}", info.Catalog,
-		"{ext}", filepath.Ext(src), "{basename}", filepath.Base(src))
-	render := func(tmpl string) (string, error) {
+	render := func(tmpl, file string) (string, error) {
+		r := strings.NewReplacer("{name}", info.ItemName, "{version}", info.Item.Version, "{catalog}", info.Catalog,
+			"{ext}", filepath.Ext(file), "{basename}", filepath.Base(file))
 		out := r.Replace(tmpl)
 		if strings.ContainsAny(out, "{}") {
 			return "", fmt.Errorf("path template %q has an unknown {placeholder}", tmpl)
 		}
 		return out, checkRepoPath(out)
 	}
+	var scriptRel string
 	var err error
-	if instTmpl != "" {
-		if location, err = render(instTmpl); err != nil {
-			return "", "", err
+	if opts.InstallerPath != "" {
+		if location, err = render(opts.InstallerPath, src); err != nil {
+			return "", "", "", err
 		}
 	}
-	if itemTmpl != "" {
-		if itemRel, err = render(itemTmpl); err != nil {
-			return "", "", err
+	if opts.ItemPath != "" {
+		if itemRel, err = render(opts.ItemPath, src); err != nil {
+			return "", "", "", err
 		}
 		if !strings.HasPrefix(itemRel, "packages-info/") || !strings.HasSuffix(itemRel, ".yaml") {
-			return "", "", fmt.Errorf("item path %q must be a .yaml file under packages-info/", itemRel)
+			return "", "", "", fmt.Errorf("item path %q must be a .yaml file under packages-info/", itemRel)
 		}
 	}
-	return location, itemRel, nil
+	if script != "" {
+		tmpl := cmp.Or(opts.UninstallerScriptPath, defaultScriptTmpl)
+		if scriptRel, err = render(tmpl, script); err != nil {
+			return "", "", "", err
+		}
+	}
+	return scriptRel, location, itemRel, nil
 }
 
 // itemKeyRank orders an item's top-level keys: the identity first, then the
