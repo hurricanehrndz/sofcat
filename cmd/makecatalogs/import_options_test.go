@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,7 +127,11 @@ func TestImportTemplateRefusalsWriteNothing(t *testing.T) {
 		{"reserved segment", "", []string{"--name", "tool", "--version", "1.0", "--installer-path", "packages/CON/x{ext}"}, "reserved"},
 		{"item outside packages-info", "", []string{"--name", "tool", "--version", "1.0", "--item-path", "items/{name}.yaml"}, "packages-info"},
 		{"item not yaml", "", []string{"--name", "tool", "--version", "1.0", "--item-path", "packages-info/{name}.txt"}, ".yaml"},
-		{"path and prefix", "", []string{"--name", "tool", "--version", "1.0", "--installer-path", "p/{name}{ext}", "--location-prefix", "p"}, "--location-prefix"},
+		{"catalog with a space", "", []string{"--name", "tool", "--version", "1.0", "--catalog", "my cat", "--item-path", "packages-info/{catalog}/{name}.yaml"}, "catalog"},
+		{"installer is the script", "", []string{"--name", "tool", "--version", "1.0", "--installer-path", "packages/X/U.ps1", "--uninstaller-script", "SCRIPT", "--uninstaller-script-path", "packages/x/u.ps1"}, "same path"},
+		{"installer is import.yaml", "", []string{"--name", "tool", "--version", "1.0", "--installer-path", "import.yaml"}, "reserved"},
+		{"installer under catalogs", "", []string{"--name", "tool", "--version", "1.0", "--installer-path", "catalogs/{name}{ext}"}, "reserved"},
+		{"installer is the item", "", []string{"--name", "tool", "--version", "1.0", "--installer-path", "packages-info/{name}.yaml"}, "reserved"},
 		{"unknown key", "item_pth: x\n", []string{"--name", "tool", "--version", "1.0"}, "item_pth"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,7 +140,11 @@ func TestImportTemplateRefusalsWriteNothing(t *testing.T) {
 				writeImportYAML(t, repo, tc.file)
 			}
 			before := snapshot(t, repo)
-			code, stderr := runImportArgs(repo, src, tc.args...)
+			args := slices.Clone(tc.args)
+			if i := slices.Index(args, "SCRIPT"); i >= 0 {
+				args[i] = writeTemp(t, "u.ps1", "x")
+			}
+			code, stderr := runImportArgs(repo, src, args...)
 			if code != 1 || !strings.Contains(stderr, tc.want) {
 				t.Fatalf("exit %d, stderr %q, want 1 and %q", code, stderr, tc.want)
 			}
@@ -500,6 +510,7 @@ func TestImportImmutableReuse(t *testing.T) {
 	}{
 		{"same bytes", body, true},
 		{"matching stub", stub(len(body)), true},
+		{"matching CRLF stub", strings.TrimSuffix(stub(len(body)), "\n") + "\r\n", true},
 		{"stub of another size", stub(len(body) + 1), false},
 		{"stub of other bytes", "#$# git-fat " + strings.Repeat("0", 40) + " " + fmt.Sprintf("%20d\n", len(body)), false},
 	} {
@@ -664,5 +675,119 @@ uninstaller:
 	}
 	if !fileExists(repo, "packages/hello/hello-1.2.0.msi") {
 		t.Errorf("wrote %v", snapshot(t, repo))
+	}
+}
+
+// A bad import.yaml is a refusal and --json still prints its object; a flag
+// conflict is a usage error, like the other one.
+func TestImportJSONRefusalsAndUsage(t *testing.T) {
+	repo := t.TempDir()
+	writeImportYAML(t, repo, "item_pth: x\n")
+	code, stdout, _ := runImportOut(repo, writeExe(t), "--name", "tool", "--version", "1.0", "--json")
+	if res := decodeResult(t, stdout); code != 1 || res.Status != "refused" || !strings.Contains(res.Reason, "item_pth") {
+		t.Errorf("exit %d, %+v", code, res)
+	}
+	code, _, stderr := runImportOut(t.TempDir(), writeExe(t), "--name", "tool", "--version", "1.0", "--installer-path", "p/{name}{ext}", "--location-prefix", "p")
+	if code != 2 || !strings.Contains(stderr, "--location-prefix") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+// examples/import.yaml is a live example: it must pass the strict decoder.
+func TestExampleImportYAML(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("..", "..", "examples", "import.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	writeImportYAML(t, repo, string(body))
+	cfg, err := readImportConfig(repo)
+	if err != nil || !cfg.Immutable || cfg.Rules != "strict" || !cfg.Validate {
+		t.Errorf("%+v, %v", cfg, err)
+	}
+}
+
+// --force with a --validate that fails puts back a replaced installer too,
+// and an item path that cannot be read stops the import before any write.
+func TestImportRollbackRestoresReplacedFiles(t *testing.T) {
+	bad := writeTemp(t, "frag.yaml", "icon_name: missing.png\n")
+	args := append(layout(), "--name", "tool", "--version", "1.0", "--validate", "--force", "--item", bad)
+	repo := t.TempDir()
+	old := filepath.Join(repo, "packages", "tool", "tool-1.0.exe")
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("old bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, repo)
+	if code, _, stderr := runImportOut(repo, writeExe(t), args...); code != 1 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if after := snapshot(t, repo); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("now %v, want %v", after, before)
+	}
+
+	// A read error on the item file is not "no previous item".
+	repo = t.TempDir()
+	dir := filepath.Join(repo, "packages-info", "testing", "tool.yaml")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := runImportOut(repo, writeExe(t), append(layout(), "--name", "tool", "--version", "1.0", "--force")...); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() || fileExists(repo, "packages/tool/tool-1.0.exe") {
+		t.Errorf("the directory or the installer changed: %v, %v", err, snapshot(t, repo))
+	}
+}
+
+// An unchanged item still checks its uninstaller script: another script at
+// an existing path is refused, and a new one is imported.
+func TestImportImmutableUnchangedChecksScript(t *testing.T) {
+	repo := immutableRepo(t)
+	src := writeExe(t)
+	args := []string{"--name", "tool", "--version", "1.0", "--uninstaller-script-path", "scripts/{name}-{version}.ps1", "--force"}
+	if code, _, stderr := runImportOut(repo, src, append(args, "--uninstaller-script", writeTemp(t, "u.ps1", "one"))...); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	before := snapshot(t, repo)
+	if code, _, _ := runImportOut(repo, src, append(args, "--uninstaller-script", writeTemp(t, "u.ps1", "one"))...); code != 3 {
+		t.Errorf("same script: exit %d, want 3", code)
+	}
+	code, _, stderr := runImportOut(repo, src, append(args, "--uninstaller-script", writeTemp(t, "u.ps1", "two"))...)
+	if code != 1 || !strings.Contains(stderr, "uninstaller script") {
+		t.Errorf("other script: exit %d, stderr %q", code, stderr)
+	}
+	if after := snapshot(t, repo); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("wrote %v", after)
+	}
+
+	repo = immutableRepo(t)
+	if c, _, e := runImportOut(repo, src, "--name", "tool", "--version", "1.0"); c != 0 {
+		t.Fatalf("exit %d: %s", c, e)
+	}
+	code, _, stderr = runImportOut(repo, src, append(args, "--uninstaller-script", writeTemp(t, "u.ps1", "one"))...)
+	if code != 0 || !fileExists(repo, "scripts/tool-1.0.ps1") {
+		t.Errorf("new script: exit %d, stderr %q", code, stderr)
+	}
+}
+
+// A long string in the pool: an entry with size 0 and a reference count is
+// followed by an entry holding the whole 32-bit length.
+func TestMSIStringsLongString(t *testing.T) {
+	long := strings.Repeat("x", 70000)
+	pool := []byte{0, 0, 0, 0}
+	pool = binary.LittleEndian.AppendUint16(pool, 0)
+	pool = binary.LittleEndian.AppendUint16(pool, 3)
+	pool = binary.LittleEndian.AppendUint32(pool, uint32(len(long)))
+	pool = binary.LittleEndian.AppendUint16(pool, 2)
+	pool = binary.LittleEndian.AppendUint16(pool, 1)
+	strs, _, err := msiStrings(pool, []byte(long+"ab"))
+	if err != nil || len(strs) != 3 || strs[1] != long || strs[2] != "ab" {
+		t.Fatalf("%d strings, %v", len(strs), err)
+	}
+	if _, _, err = msiStrings(pool, []byte(long+"abc")); err == nil {
+		t.Error("data longer than the pool's sizes was accepted")
 	}
 }

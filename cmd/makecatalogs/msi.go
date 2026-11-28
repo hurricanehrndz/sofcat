@@ -77,17 +77,20 @@ func msiStrings(pool, data []byte) ([]string, int, error) {
 		size := int(binary.LittleEndian.Uint16(pool[p:]))
 		refs := binary.LittleEndian.Uint16(pool[p+2:])
 		if size == 0 && refs != 0 {
-			// A long string: this entry holds the high half of the size, the next the low half.
+			// A long string: the next entry is its whole length.
 			if p += 4; p+4 > len(pool) {
 				return nil, 0, errors.New("msi string pool is truncated")
 			}
-			size = int(refs)<<16 | int(binary.LittleEndian.Uint16(pool[p:]))
+			size = int(binary.LittleEndian.Uint32(pool[p:]))
 		}
-		if size > len(data) {
+		if size < 0 || size > len(data) {
 			return nil, 0, errors.New("msi string pool is longer than its data")
 		}
 		strs = append(strs, string(data[:size]))
 		data = data[size:]
+	}
+	if len(data) != 0 {
+		return nil, 0, errors.New("msi string pool is shorter than its data")
 	}
 	return strs, refSize, nil
 }
