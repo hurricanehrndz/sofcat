@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/sha256"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"flag"
@@ -56,6 +57,14 @@ developer, category, icon_name, dependencies, blocking_apps, restart_action,
 preinstall_script and postinstall_script; it beats a nuspec and the options
 beat it.
 
+--json prints one object on stdout: status (imported, refused or unchanged),
+reason, paths (the repo-relative files written, the item first), location
+and sha256. The exit code is 0 for imported, 1 for refused, 2 for a usage
+error and 3 for unchanged, with or without --json. --dry-run reports the
+same and writes nothing. --validate (or validate: true in import.yaml) runs
+the makecatalogs -check on the repo after writing; if it fails, the import
+removes the files it copied and puts the item file back as it was.
+
 Options:
 `
 
@@ -78,7 +87,27 @@ type importArgs struct {
 	itemFile                      string
 	arguments                     stringList
 	successCodes                  intList
-	force                         bool
+	force, dryRun, json           bool
+}
+
+// The statuses of an import's result, and the exit code of each.
+const (
+	statusImported = "imported"
+	statusRefused  = "refused"
+	// statusUnchanged is not an error, so a caller can tell it from a refusal.
+	statusUnchanged = "unchanged"
+)
+
+// importExit is the exit code of each status; usage errors exit 2.
+var importExit = map[string]int{statusImported: 0, statusRefused: 1, statusUnchanged: 3}
+
+// importResult is the object --json prints.
+type importResult struct {
+	Status   string   `json:"status"`
+	Reason   string   `json:"reason,omitempty"`
+	Paths    []string `json:"paths"` // repo-relative, item file first, only what was written
+	Location string   `json:"location"`
+	SHA256   string   `json:"sha256"`
 }
 
 func runImport(args []string, stdout, stderr io.Writer) int {
@@ -99,7 +128,10 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&a.itemFile, "item", "", "YAML or JSON `file` of item fields to merge (display_name, description, ...)")
 	flags.Var(&a.arguments, "argument", "installer argument; repeat for several")
 	flags.Var(&a.successCodes, "success-code", "installer exit code that counts as success; repeat for several")
+	flags.BoolVar(&a.Validate, "validate", false, "run the makecatalogs -check on the repo after writing; undo the import if it fails")
 	flags.BoolVar(&a.force, "force", false, "replace an existing installer copy or packages-info file")
+	flags.BoolVar(&a.dryRun, "dry-run", false, "report what would be written, and write nothing")
+	flags.BoolVar(&a.json, "json", false, "print one JSON object with the status, paths written, location and sha256")
 	positional, code := parseArgs(flags, args, 2)
 	if code >= 0 {
 		return code
@@ -114,13 +146,38 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 	}
 
 	plan, err := planImport(&a)
-	if err == nil {
-		err = plan.apply(a.force)
+	if err == nil && !a.dryRun {
+		err = plan.apply(a.Validate)
+	}
+	return reportImport(&a, plan, err, stdout, stderr)
+}
+
+// reportImport prints the outcome, as JSON or text, and returns the exit
+// code. plan is nil when the import was refused before it was complete.
+func reportImport(a *importArgs, plan *importPlan, err error, stdout, stderr io.Writer) int {
+	res := importResult{Status: statusImported, Paths: []string{}}
+	if plan != nil {
+		res.Location, res.SHA256 = plan.files[0].rel, plan.files[0].hash
 	}
 	if err != nil {
-		return fail(stderr, err)
+		res.Status, res.Reason = statusRefused, err.Error()
+	} else {
+		res.Paths = plan.paths()
 	}
-	_, _ = fmt.Fprintf(stdout, "Copied %s\nWrote %s\n", plan.files[0].rel, plan.infoRel)
+	if a.json {
+		_ = json.NewEncoder(stdout).Encode(res)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "makecatalogs:", err)
+		return importExit[res.Status]
+	}
+	if !a.json {
+		verb := "Copied %s\nWrote %s\n"
+		if a.dryRun {
+			verb = "Would copy %s\nWould write %s\n"
+		}
+		_, _ = fmt.Fprintf(stdout, verb, res.Location, plan.infoRel)
+	}
 	if plan.info.Item.Installer.Type != "nupkg" && a.checkFile == "" {
 		_, _ = fmt.Fprintln(stderr, "note: add a check block (registry, file or script) before publishing; sofcat cannot tell otherwise whether the item is installed")
 	}
@@ -135,6 +192,7 @@ type importFile struct {
 
 // importPlan is everything import will write, worked out before it writes.
 type importPlan struct {
+	repo     string
 	info     admin.PackageInfo
 	infoRel  string
 	infoPath string
@@ -142,8 +200,20 @@ type importPlan struct {
 	files    []importFile // the installer first, then any uninstaller script
 }
 
+// paths lists what apply writes: the item file, then each file it copies.
+func (p *importPlan) paths() []string {
+	paths := []string{p.infoRel}
+	for _, f := range p.files {
+		if !f.same {
+			paths = append(paths, f.rel)
+		}
+	}
+	return paths
+}
+
 // planImport checks the arguments and works out the files and the item,
-// writing nothing.
+// writing nothing. It refuses a file that exists, unless a.force; the plan
+// comes back with that refusal, since it knows the location and hash.
 func planImport(a *importArgs) (*importPlan, error) {
 	info, err := importInfo(a.src, a.typ, a.name, a.ver, a.displayName, a.catalog)
 	if err != nil {
@@ -169,7 +239,7 @@ func planImport(a *importArgs) (*importPlan, error) {
 	if err = checkRepoPath(location); err != nil {
 		return nil, err
 	}
-	p := &importPlan{info: info, infoRel: infoRel, infoPath: filepath.Join(a.repo, filepath.FromSlash(infoRel))}
+	p := &importPlan{repo: a.repo, info: info, infoRel: infoRel, infoPath: filepath.Join(a.repo, filepath.FromSlash(infoRel))}
 	p.files = []importFile{{src: a.src, rel: location}}
 	if scriptRel != "" {
 		p.files = append(p.files, importFile{src: a.script, rel: scriptRel})
@@ -199,47 +269,62 @@ func planImport(a *importArgs) (*importPlan, error) {
 	if scriptRel != "" {
 		p.info.Item.Uninstaller = catalog.InstallerItem{Type: "ps1", Location: scriptRel, Hash: p.files[1].hash}
 	}
-	p.data, err = encodeItem(p.info)
-	return p, err
-}
-
-// apply writes the plan. Without force it refuses to replace a file. A
-// failure removes the files it copied, so the repo is as it was.
-func (p *importPlan) apply(force bool) (err error) {
-	if !force {
-		existing := []string{p.infoPath}
-		for _, f := range p.files {
-			if !f.same {
-				existing = append(existing, f.dest)
-			}
-		}
-		for _, e := range existing {
-			if _, statErr := os.Lstat(e); statErr == nil {
-				return fmt.Errorf("%s exists; pass --force to replace it", e)
+	if p.data, err = encodeItem(p.info); err != nil {
+		return nil, err
+	}
+	if !a.force {
+		for _, e := range p.paths() {
+			if _, statErr := os.Lstat(filepath.Join(a.repo, filepath.FromSlash(e))); statErr == nil {
+				return p, fmt.Errorf("%s exists; pass --force to replace it", filepath.Join(a.repo, filepath.FromSlash(e)))
 			}
 		}
 	}
+	return p, nil
+}
+
+// apply writes the plan. With validate it then runs the makecatalogs -check
+// on the repo. Any failure removes the files it copied and puts the item file
+// back as it was, or removes it. A file --force replaced is not restored, and
+// a directory it created stays.
+func (p *importPlan) apply(validate bool) (err error) {
+	prev, readErr := os.ReadFile(p.infoPath)
 	var copied []string
 	defer func() {
-		if err != nil {
-			for _, c := range copied {
-				_ = os.Remove(c)
-			}
+		if err == nil {
+			return
+		}
+		for _, c := range copied {
+			_ = os.Remove(c)
+		}
+		if readErr == nil {
+			_ = os.WriteFile(p.infoPath, prev, 0o644) //nolint:gosec // the file exists, so it keeps its mode
+		} else {
+			_ = os.Remove(p.infoPath)
 		}
 	}()
 	for _, f := range p.files {
 		if f.same {
 			continue
 		}
+		_, statErr := os.Lstat(f.dest)
 		if _, err = copyHashed(f.src, f.dest, false); err != nil {
 			return err
 		}
-		copied = append(copied, f.dest)
+		if statErr != nil {
+			copied = append(copied, f.dest)
+		}
 	}
 	if err = os.MkdirAll(filepath.Dir(p.infoPath), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(p.infoPath, p.data, 0o644)
+	if err = os.WriteFile(p.infoPath, p.data, 0o644); err != nil || !validate {
+		return err
+	}
+	var problems bytes.Buffer
+	if compileCatalogs(p.repo, p.repo, true, io.Discard, &problems, &problems) != 0 {
+		return fmt.Errorf("the repo fails makecatalogs -check, so nothing was kept:\n%s", strings.TrimSpace(problems.String()))
+	}
+	return nil
 }
 
 // importInfo builds the item import writes, from the nuspec of a nupkg and
@@ -305,6 +390,7 @@ type importConfig struct {
 	ItemPath              string `yaml:"item_path"`
 	InstallerPath         string `yaml:"installer_path"`
 	UninstallerScriptPath string `yaml:"uninstaller_script_path"`
+	Validate              bool   `yaml:"validate"`
 }
 
 // defaultScriptTmpl is where --uninstaller-script copies the script.
@@ -367,6 +453,9 @@ func applyImportConfig(flags *flag.FlagSet, repo string, opts *importConfig) err
 	}
 	if !set["installer-path"] && !set["location-prefix"] {
 		opts.InstallerPath = cfg.InstallerPath
+	}
+	if !set["validate"] {
+		opts.Validate = cfg.Validate
 	}
 	if !set["uninstaller-script-path"] {
 		opts.UninstallerScriptPath = cfg.UninstallerScriptPath

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -304,5 +305,112 @@ func TestImportContentRefusalsWriteNothing(t *testing.T) {
 				t.Errorf("wrote %v", got)
 			}
 		})
+	}
+}
+
+// runImportOut is runImportArgs with the output as well.
+func runImportOut(repo, src string, args ...string) (code int, stdout, stderr string) {
+	var out, errb bytes.Buffer
+	code = run(append([]string{"import", repo, src}, args...), &out, &errb)
+	return code, out.String(), errb.String()
+}
+
+func decodeResult(t *testing.T, stdout string) importResult {
+	t.Helper()
+	var res importResult
+	if err := json.Unmarshal([]byte(stdout), &res); err != nil || strings.Count(stdout, "\n") != 1 {
+		t.Fatalf("stdout is not one JSON object: %q (%v)", stdout, err)
+	}
+	return res
+}
+
+const layoutArgs = "--item-path=packages-info/{catalog}/{name}.yaml,--installer-path=packages/{name}/{name}-{version}{ext}"
+
+func layout() []string { return strings.Split(layoutArgs, ",") }
+
+// --json reports the paths written, item first, with location and hash;
+// a refusal reports [] and exit 1.
+func TestImportJSON(t *testing.T) {
+	repo := t.TempDir()
+	script := writeTemp(t, "remove.ps1", "x")
+	args := append(layout(), "--name", "tool", "--version", "1.0", "--json", "--uninstaller-script", script)
+	code, stdout, _ := runImportOut(repo, writeExe(t), args...)
+	res := decodeResult(t, stdout)
+	want := importResult{
+		Status: "imported", Location: "packages/tool/tool-1.0.exe", SHA256: sha("MZ"),
+		Paths: []string{"packages-info/testing/tool.yaml", "packages/tool/tool-1.0.exe", "packages/tool/tool-1.0-uninstall.ps1"},
+	}
+	if code != 0 || fmt.Sprint(res) != fmt.Sprint(want) {
+		t.Errorf("exit %d, result %+v, want %+v", code, res, want)
+	}
+
+	code, stdout, stderr := runImportOut(repo, writeExe(t), args...)
+	res = decodeResult(t, stdout)
+	if code != 1 || res.Status != "refused" || !strings.Contains(res.Reason, "exists") || res.Paths == nil || len(res.Paths) != 0 {
+		t.Errorf("exit %d, result %+v", code, res)
+	}
+	if !strings.Contains(stderr, "exists") || !strings.Contains(stdout, `"paths":[]`) {
+		t.Errorf("stderr %q, stdout %q", stderr, stdout)
+	}
+
+	if code, _, _ = runImportOut(repo, writeExe(t), "--json", "--bogus"); code != 2 {
+		t.Errorf("usage exit = %d, want 2", code)
+	}
+}
+
+// --dry-run reports the same result and writes nothing.
+func TestImportDryRun(t *testing.T) {
+	repo := t.TempDir()
+	args := append(layout(), "--name", "tool", "--version", "1.0", "--json")
+	_, real, _ := runImportOut(t.TempDir(), writeExe(t), args...)
+	code, stdout, _ := runImportOut(repo, writeExe(t), append(args, "--dry-run")...)
+	if code != 0 || stdout != real {
+		t.Errorf("exit %d, stdout %q, want %q", code, stdout, real)
+	}
+	if got := snapshot(t, repo); len(got) != 0 {
+		t.Errorf("wrote %v", got)
+	}
+	// A dry run also refuses what the import would.
+	runImportOut(repo, writeExe(t), args...)
+	if code, _, _ = runImportOut(repo, writeExe(t), append(args, "--dry-run")...); code != 1 {
+		t.Errorf("dry run over existing files: exit %d, want 1", code)
+	}
+}
+
+// A failed validation undoes every write, byte for byte, whether the item
+// is new or replaces one.
+func TestImportValidateRollsBack(t *testing.T) {
+	bad := writeTemp(t, "frag.yaml", "icon_name: missing.png\n")
+	args := append(layout(), "--name", "tool", "--version", "1.0", "--validate", "--item", bad)
+
+	repo := t.TempDir()
+	before := snapshot(t, repo)
+	code, _, stderr := runImportOut(repo, writeExe(t), args...)
+	if code != 1 || !strings.Contains(stderr, "missing.png") {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if after := snapshot(t, repo); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("new item: wrote %v", after)
+	}
+
+	old := "item_name: tool\ncatalog: testing\nversion: 0.9\n"
+	if err := os.MkdirAll(filepath.Join(repo, "packages-info", "testing"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "packages-info", "testing", "tool.yaml"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before = snapshot(t, repo)
+	if code, _, stderr = runImportOut(repo, writeExe(t), append(args, "--force")...); code != 1 {
+		t.Fatalf("forced: exit %d, stderr %q", code, stderr)
+	}
+	if after := snapshot(t, repo); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("replaced item: now %v, want %v", after, before)
+	}
+
+	// Without the bad icon the same import validates and keeps its files.
+	good := append(layout(), "--name", "tool", "--version", "1.0", "--validate", "--force")
+	if code, _, stderr = runImportOut(repo, writeExe(t), good...); code != 0 || !fileExists(repo, "packages/tool/tool-1.0.exe") {
+		t.Errorf("exit %d, stderr %q, snapshot %v", code, stderr, snapshot(t, repo))
 	}
 }
