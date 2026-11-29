@@ -16,14 +16,18 @@ const wmClose = 0x0010
 var (
 	procPostMessageW = windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW")
 
-	// closeMu guards closeTargets, which the one EnumWindows callback reads:
-	// a callback made per call would use up the runtime's fixed callback slots.
+	// closeMu guards closeTargets and closeApps, which the one EnumWindows
+	// callback reads: a callback made per call would use up the runtime's
+	// fixed callback slots.
 	closeMu      sync.Mutex
 	closeTargets map[uint32]struct{}
+	closeApps    []string
 	closeWindow  = windows.NewCallback(func(hwnd windows.HWND, _ uintptr) uintptr {
 		var pid uint32
 		if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err == nil && windows.IsWindowVisible(hwnd) {
-			if _, ok := closeTargets[pid]; ok {
+			// The image is checked again: the snapshot's PID may since have
+			// been reused by another program.
+			if _, ok := closeTargets[pid]; ok && isBlockingApp(closeApps, processImage(pid)) {
 				// A post to an elevated app's window fails (UIPI); the app
 				// stays running and the caller reports it as such.
 				_, _, _ = procPostMessageW.Call(uintptr(hwnd), wmClose, 0, 0)
@@ -81,8 +85,8 @@ func CloseBlockingApps(apps []string) error {
 	}
 	closeMu.Lock()
 	defer closeMu.Unlock()
-	closeTargets = pids
-	defer func() { closeTargets = nil }()
+	closeTargets, closeApps = pids, apps
+	defer func() { closeTargets, closeApps = nil, nil }()
 	return windows.EnumWindows(closeWindow, nil)
 }
 
@@ -105,4 +109,19 @@ func processes() ([]process, error) {
 		return nil, err
 	}
 	return procs, nil
+}
+
+// processImage is pid's full image path, or "" when it cannot be read.
+func processImage(pid uint32) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	var buf [windows.MAX_LONG_PATH]uint16
+	size := uint32(windows.MAX_LONG_PATH)
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &size); err != nil {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:size])
 }
