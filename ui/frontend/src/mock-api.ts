@@ -43,10 +43,13 @@ function accept(): AcceptedOperation {
 
 type MockEvent = [delayMs: number, status: Partial<OperationStatus>];
 
+// The apps closeBlockingApps has closed this session.
+const closedApps = new Set<string>();
+
 function sequence(item: MockItem, removing: boolean): MockEvent[] {
   const phase = removing ? "Removing" : "Installing";
   const queued: MockEvent = [0, { state: "Queued", message: "Waiting for the service." }];
-  const { outcome, reason = "", dependency } = item.mock ?? {};
+  const { outcome, reason = "", apps = [], dependency } = item.mock ?? {};
 
   if (outcome === "fail") {
     return [
@@ -72,11 +75,21 @@ function sequence(item: MockItem, removing: boolean): MockEvent[] {
     ];
   }
 
-  if (outcome === "blocked") {
+  // Once closeBlockingApps has closed its apps, a blocked item goes through.
+  if (outcome === "blocked" && !apps.every((app) => closedApps.has(app))) {
     return [
       queued,
       [400, { state: "Downloading", progressPercent: 60 }],
-      [900, { state: "Deferred", message: reason, errorCode: "blocked_by_running_app", errorMessage: reason }],
+      [
+        900,
+        {
+          state: "Deferred",
+          message: reason,
+          errorCode: "blocked_by_running_app",
+          errorMessage: reason,
+          blockingApps: apps,
+        },
+      ],
     ];
   }
 
@@ -280,6 +293,12 @@ export const api: SofCatApi = {
   removeItem: (itemName, placement) => mutate(itemName, true, placement),
   watchOperation: (operationId) => watch(operationId),
   cancelOperation: (operationId) => cancel(operationId),
+  // Every app closes, after a moment, so the demo shows the offer go through.
+  closeBlockingApps: (apps) =>
+    new Promise((resolve) => {
+      apps.forEach((app) => closedApps.add(app));
+      setTimeout(() => resolve([]), 800);
+    }),
   // `?store=` picks the fixture store; `?unbranded` keeps its items and drops
   // its branding, so tabs fall back to alphabetical order; `?dialog` opens
   // items in a dialog (branding item_view) and `?progress=button` moves

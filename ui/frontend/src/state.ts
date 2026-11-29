@@ -674,6 +674,7 @@ export function statusRecord(status: OperationStatus): ActivityRecord {
     ...(detail ? { detail } : {}),
     ...(status.state === "Canceled" && status.canceledBy ? { canceledBy: status.canceledBy } : {}),
     ...(status.errorCode ? { errorCode: status.errorCode } : {}),
+    ...(status.blockingApps?.length ? { blockingApps: status.blockingApps } : {}),
   };
 }
 
@@ -777,13 +778,41 @@ export type CardProgress = {
 const WAITING_STATES = new Set([REQUESTED_STATE, "Queued"]);
 
 // The installer's deferral reason when a blocking application is running. An
-// older service sends no errorCode, so the message is matched as well.
+// older service sends neither errorCode nor blockingApps, so the message is
+// matched as well.
 const BLOCKING_APPS = /^blocking application\(s\) running: (.+)$/i;
 
 /** blockingApps names the running applications a Deferred record waits on, when that is its reason. */
 function blockingApps(record: ActivityRecord): string | undefined {
   // missing_software's message already says what to install (Needs …).
-  return record.errorCode === "missing_software" ? undefined : BLOCKING_APPS.exec(record.message.trim())?.[1];
+  if (record.errorCode === "missing_software") {
+    return undefined;
+  }
+  // A dependent deferred by its dependency has its own message but the
+  // dependency's apps.
+  return record.blockingApps?.length
+    ? record.blockingApps.join(", ")
+    : BLOCKING_APPS.exec(record.message.trim())?.[1];
+}
+
+/**
+ * closableApps is what the storefront may offer to close for an operation:
+ * the apps its finished deferral names, else none. Only a service that sends
+ * blockingApps gets the offer; the regex fallback is for wording only.
+ */
+export function closableApps(operation: Pick<OperationView, "records" | "outcome">): string[] {
+  const latest = operation.records[operation.records.length - 1];
+  return operation.outcome === "terminal" && latest?.state === "Deferred" ? (latest.blockingApps ?? []) : [];
+}
+
+/** closeAppsLabel is the offer's button text. */
+export function closeAppsLabel(apps: string[]): string {
+  return `Close ${apps.join(", ")} and continue`;
+}
+
+/** stillRunningText says which apps did not close when asked; the user closes them. */
+export function stillRunningText(apps: string[]): string {
+  return `Still running: ${apps.join(", ")}. Close them yourself, then try again.`;
 }
 
 /**

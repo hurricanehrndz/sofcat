@@ -48,6 +48,8 @@ export type ActivityRecord = {
   canceledBy?: string;
   /** The wire errorCode of a Failed or Deferred record, such as missing_software. */
   errorCode?: string;
+  /** The wire blockingApps of a Deferred record: the apps the storefront offers to close. */
+  blockingApps?: string[];
 };
 
 /** OperationOutcome is where a locally initiated operation has got to. */

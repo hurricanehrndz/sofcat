@@ -8,11 +8,14 @@ import {
   brandingView,
   cardProgress,
   cardStatus,
+  closableApps,
+  closeAppsLabel,
   deriveAction,
   enteringItems,
   forwardedScroll,
   statusLabel,
   statusRecord,
+  stillRunningText,
   appliesToLine,
   itemPlacements,
   itemCancel,
@@ -437,6 +440,27 @@ test("a deferral reads as the missing software or the blocking app", () => {
   );
   // An older service sends the blocking-app message without a code.
   assert.equal(deferred({ message: blocked }), "Waiting: close chrome to continue");
+});
+
+// The offer to close apps comes only from the structured blockingApps: the
+// close acts on those names, never on text parsed from a message. A dependent
+// deferred by its dependency is offered the dependency's apps, so the user can
+// unblock the item they asked for.
+test("a blocking-app deferral offers to close the apps it names", () => {
+  const terminal = (overrides) => ({ records: [statusRecord(wire(overrides))], outcome: "terminal" });
+  const dependent = { message: "dependency Chrome deferred", blockingApps: ["chrome", "chromedriver"] };
+  assert.deepEqual(closableApps(terminal(dependent)), ["chrome", "chromedriver"]);
+  assert.equal(
+    cardProgress(item({}), terminal(dependent).records, "terminal").label,
+    "Waiting: close chrome, chromedriver to continue",
+  );
+  assert.equal(closeAppsLabel(["chrome", "chromedriver"]), "Close chrome, chromedriver and continue");
+  assert.equal(stillRunningText(["chrome"]), "Still running: chrome. Close them yourself, then try again.");
+
+  // No offer from an older service, another outcome, or a running operation.
+  assert.deepEqual(closableApps(terminal({ message: "blocking application(s) running: chrome" })), []);
+  assert.deepEqual(closableApps(terminal({ state: "Failed", blockingApps: ["chrome"] })), []);
+  assert.deepEqual(closableApps({ ...terminal({ blockingApps: ["chrome"] }), outcome: "active" }), []);
 });
 
 // A card shows only what its button cannot: a pending item's button reads just
