@@ -125,6 +125,7 @@ Firefox:
   restart_action: None
   # blocking_apps: process image names checked case-insensitively; trailing `.exe` optional
   # ("firefox", "Firefox", and "firefox.exe" all match a running firefox.exe)
+  # A running one defers the item; the storefront offers to close it.
   blocking_apps:
     - firefox
   check:

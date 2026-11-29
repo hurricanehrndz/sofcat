@@ -367,6 +367,28 @@ the `scripts` and `plain` keys are in the README under
 The wiki's [Nupkg page](https://github.com/hurricanehrndz/embala/wiki/Nupkg)
 describes the package as Chocolatey installs it.
 
+## Apps that must be closed
+
+An installer that replaces files an open app holds can fail or leave the app
+half updated. List those apps under `blocking_apps`, by process image name
+(case is ignored and `.exe` is optional):
+
+```yaml
+hello:
+  blocking_apps:
+    - hello
+```
+
+While any of them is running, sofcat skips the item's install or removal and
+tries again on the next run, never closing the app itself. An item that
+depends on it waits too. In the storefront the item reads "Waiting: close
+hello to continue" with a **Close hello and continue** button. The button asks
+the user's own open windows of those apps to close, as their close button
+would, so an app with unsaved work can ask to save or refuse. Once none is
+running, within 10 seconds, the storefront asks again; otherwise it names the
+apps still open for the user to close. It never force quits an app, and it
+cannot close another signed-in user's.
+
 ## Signing
 
 embala signs the `.msi` and the `setup.exe` when `embala.toml` has a `[sign]`
