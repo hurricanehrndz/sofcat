@@ -29,6 +29,9 @@ import {
   categories,
   closableApps,
   closeAppsLabel,
+  closeResult,
+  closeStart,
+  type CloseState,
   deriveAction,
   enteringItems,
   forwardedScroll,
@@ -75,8 +78,8 @@ import {
   splashMs,
   splashShownBefore,
   statusLabel,
+  requestCall,
   statusRecord,
-  stillRunningText,
   stripLine,
   stripView,
   type ListTab,
@@ -200,7 +203,7 @@ let localOperations = 0;
 const requesting = new Map<string, ItemAction>();
 // Closing a deferred operation's blocking apps, by operation: busy while the
 // apps are asked to close, then the line saying which stayed open.
-const closing = new Map<string, { busy: boolean; text: string }>();
+const closing = new Map<string, CloseState>();
 // Under branding progress: button, the line the announcer last said for each
 // running operation, so each phase is said once however ticks interleave.
 const announced = new Map<string, string>();
@@ -929,7 +932,7 @@ function updateCardProgress(
     : null;
   const inButton = branding.progress === "button";
   const refused = inButton && operation?.outcome === "active" && Boolean(operation.notice);
-  const apps = operation ? closableApps(operation) : [];
+  const apps = operation ? closableApps(operation, item) : [];
   const closeState = operation && apps.length > 0 ? closing.get(operation.operationId) : undefined;
   const offer = container.querySelector<HTMLButtonElement>(".close-apps");
   if (offer) {
@@ -1299,10 +1302,8 @@ async function runAction(item: OptionalInstallItem, action: ItemAction): Promise
   const started = new Date().toISOString();
   let operationId = "";
   try {
-    const accepted =
-      action.method === "InstallItem"
-        ? await api.installItem(item.itemName, action.placement)
-        : await api.removeItem(item.itemName, action.placement);
+    const call = requestCall(item, action);
+    const accepted = await api[call.method](call.itemName, call.placement);
     operationId = (accepted.operationId ?? "").trim();
     if (!accepted.accepted || !operationId) {
       throw new Error("the service did not accept the request");
@@ -1343,33 +1344,41 @@ async function runAction(item: OptionalInstallItem, action: ItemAction): Promise
 
 /**
  * closeAndContinue asks the apps a deferred operation waits on to close and,
- * once none is running, sends the operation's request again. Apps that stay
- * open (unsaved work, another user's) are named for the user to close.
+ * once none is running, sends the operation's request again (closeResult
+ * decides). Apps that stay open (unsaved work, another user's) are named for
+ * the user to close.
  */
 async function closeAndContinue(operation: OperationView, apps: string[]): Promise<void> {
   const id = operation.operationId;
-  if (closing.get(id)?.busy) {
+  const itemName = operation.item.itemName;
+  const started = closeStart(closing.get(id), apps);
+  if (!started) {
     return;
   }
-  closing.set(id, { busy: true, text: `Closing ${apps.join(", ")}…` });
-  renderCardFor(operation.item.itemName);
-  let remaining: string[];
+  // The offer goes away with a replay, so focus moves to the item's action.
+  const inDetail = detailContent.contains(document.activeElement);
+  closing.set(id, started);
+  renderCardFor(itemName);
+  let remaining: string[] | null;
   try {
     remaining = await api.closeBlockingApps(apps);
   } catch {
-    // The UI's debug log has why; the user can still close the apps themselves.
-    remaining = apps;
+    // The UI's debug log has why.
+    remaining = null;
   }
-  if (remaining.length > 0) {
-    closing.set(id, { busy: false, text: stillRunningText(remaining) });
-    renderCardFor(operation.item.itemName);
+  // The list may have changed since the deferral; act on the item as it is now.
+  const item = view.items.find((candidate) => candidate.itemName === itemName) ?? operation.item;
+  const state = closeResult(apps, remaining, Boolean(busyOf(itemName)));
+  if (state) {
+    closing.set(id, state);
+    renderCardFor(itemName);
     return;
   }
   closing.delete(id);
-  // The list may have changed since the deferral; act on the item as it is now.
-  const item = view.items.find((candidate) => candidate.itemName === operation.item.itemName) ?? operation.item;
   await runAction(item, operation.action);
+  (inDetail ? detailAction : cardOf(itemName)?.querySelector<HTMLButtonElement>(".card-action"))?.focus();
 }
+
 
 /**
  * cancelOperation asks the service to cancel. An accepted cancel ends the

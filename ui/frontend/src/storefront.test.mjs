@@ -15,7 +15,6 @@ import {
   forwardedScroll,
   statusLabel,
   statusRecord,
-  stillRunningText,
   appliesToLine,
   itemPlacements,
   itemCancel,
@@ -447,20 +446,21 @@ test("a deferral reads as the missing software or the blocking app", () => {
 // deferred by its dependency is offered the dependency's apps, so the user can
 // unblock the item they asked for.
 test("a blocking-app deferral offers to close the apps it names", () => {
-  const terminal = (overrides) => ({ records: [statusRecord(wire(overrides))], outcome: "terminal" });
+  const install = { kind: "do", label: "Install", method: "InstallItem" };
+  const terminal = (overrides) => ({ records: [statusRecord(wire(overrides))], outcome: "terminal", action: install });
+  const pending = item({ status: "WillBeInstalled" });
   const dependent = { message: "dependency Chrome deferred", blockingApps: ["chrome", "chromedriver"] };
-  assert.deepEqual(closableApps(terminal(dependent)), ["chrome", "chromedriver"]);
+  assert.deepEqual(closableApps(terminal(dependent), pending), ["chrome", "chromedriver"]);
   assert.equal(
     cardProgress(item({}), terminal(dependent).records, "terminal").label,
     "Waiting: close chrome, chromedriver to continue",
   );
   assert.equal(closeAppsLabel(["chrome", "chromedriver"]), "Close chrome, chromedriver and continue");
-  assert.equal(stillRunningText(["chrome"]), "Still running: chrome. Close them yourself, then try again.");
 
   // No offer from an older service, another outcome, or a running operation.
-  assert.deepEqual(closableApps(terminal({ message: "blocking application(s) running: chrome" })), []);
-  assert.deepEqual(closableApps(terminal({ state: "Failed", blockingApps: ["chrome"] })), []);
-  assert.deepEqual(closableApps({ ...terminal({ blockingApps: ["chrome"] }), outcome: "active" }), []);
+  assert.deepEqual(closableApps(terminal({ message: "blocking application(s) running: chrome" }), pending), []);
+  assert.deepEqual(closableApps(terminal({ state: "Failed", blockingApps: ["chrome"] }), pending), []);
+  assert.deepEqual(closableApps({ ...terminal({ blockingApps: ["chrome"] }), outcome: "active" }, pending), []);
 });
 
 // A card shows only what its button cannot: a pending item's button reads just

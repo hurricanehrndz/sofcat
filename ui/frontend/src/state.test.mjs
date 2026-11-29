@@ -15,8 +15,13 @@ import {
   brandingView,
   canCancel,
   cancelTitle,
+  actionDone,
   cardProgress,
   categories,
+  closableApps,
+  closeResult,
+  closeStart,
+  requestCall,
   categoryGlyph,
   compareItems,
   deriveAction,
@@ -1414,4 +1419,64 @@ test("F5, Ctrl+R and Cmd+R ask for a refresh, once per press", () => {
   assert.equal(isRefreshKey(key({ altKey: true })), false);
   assert.equal(isRefreshKey(key({ repeat: true })), false);
   assert.equal(isRefreshKey(key({ key: "F6" })), false);
+});
+
+// A second click while the apps are being asked to close sends nothing more.
+test("a close already under way is not started again", () => {
+  const started = closeStart(undefined, ["chrome", "excel"]);
+  assert.deepEqual(started, { busy: true, text: "Closing chrome, excel…" });
+  assert.equal(closeStart(started, ["chrome"]), null);
+  // After an outcome the user may try again.
+  assert.deepEqual(closeStart({ busy: false, text: "Couldn't close chrome." }, ["chrome"]), { busy: true, text: "Closing chrome…" });
+});
+
+// The request goes out again only when every app has closed and the item is
+// free; otherwise the user is told why, so a click is never lost silently, and
+// a failed close is not passed off as an app that refused.
+test("closing apps replays the request only when every app closed and the item is free", () => {
+  assert.equal(closeResult(["chrome"], [], false), null, "replay");
+  assert.deepEqual(closeResult(["chrome", "excel"], ["excel"], false), {
+    busy: false,
+    text: "Still running: excel. Close them yourself, then try again.",
+  });
+  assert.deepEqual(closeResult(["chrome"], null, false), { busy: false, text: "Couldn't close chrome." });
+  assert.deepEqual(closeResult(["chrome"], [], true), { busy: false, text: "Apps closed. Try again in a moment." });
+});
+
+// The replay is the deferred operation's own request: a removal stays a
+// removal, and one placement stays that placement.
+test("a replay sends the deferred operation's method and placement", () => {
+  const skill = { itemName: "Skill" };
+  assert.deepEqual(requestCall(skill, { method: "RemoveItem", placement: "codex" }), {
+    method: "removeItem",
+    itemName: "Skill",
+    placement: "codex",
+  });
+  assert.deepEqual(requestCall(skill, { method: "InstallItem" }), {
+    method: "installItem",
+    itemName: "Skill",
+    placement: undefined,
+  });
+});
+
+// A later run may finish what the deferral postponed; replaying it then would
+// act on an item already where the user asked, so the offer goes.
+test("the close offer goes once the item already reads what the operation asked", () => {
+  const deferred = (action) => ({
+    outcome: "terminal",
+    action,
+    records: [{ operationId: "op", itemName: "Skill", displayName: "Skill", state: "Deferred", message: "", timestampUtc: "", blockingApps: ["chrome"] }],
+  });
+  const remove = { method: "RemoveItem", placement: "codex" };
+  const placements = (codex) => [
+    { name: "claude", label: "Claude", isInstalled: true, status: "Installed" },
+    { name: "codex", label: "Codex", isInstalled: codex === "Installed", status: codex },
+  ];
+  assert.deepEqual(closableApps(deferred(remove), { status: "Installed", placements: placements("WillBeRemoved") }), ["chrome"]);
+  assert.deepEqual(closableApps(deferred(remove), { status: "Installed", placements: placements("NotInstalled") }), []);
+  // A whole-item install is done only when every placement is installed.
+  assert.equal(actionDone({ status: "Installed", placements: placements("NotInstalled") }, { method: "InstallItem" }), false);
+  assert.equal(actionDone({ status: "Installed", placements: placements("Installed") }, { method: "InstallItem" }), true);
+  assert.deepEqual(closableApps(deferred({ method: "InstallItem" }), { status: "WillBeInstalled" }), ["chrome"]);
+  assert.deepEqual(closableApps(deferred({ method: "InstallItem" }), { status: "Installed" }), []);
 });
