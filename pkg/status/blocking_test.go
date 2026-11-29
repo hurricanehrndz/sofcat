@@ -1,6 +1,7 @@
 package status
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -31,5 +32,30 @@ func TestMatchBlockingApps(t *testing.T) {
 				t.Errorf("matchBlockingApps(%v) = %v, want %v", tc.apps, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestClosablePIDs verifies only the caller's own session's instances of a
+// blocking app are picked for closing: a user must never close another
+// signed-in user's app, and a process whose session is unknown is left alone.
+func TestClosablePIDs(t *testing.T) {
+	procs := []process{
+		{pid: 10, exe: "notepad.exe"},  // own session
+		{pid: 11, exe: "NOTEPAD.EXE"},  // another user's session
+		{pid: 12, exe: "explorer.exe"}, // own session, not blocking
+		{pid: 13, exe: "notepad.exe"},  // session unreadable
+	}
+	sessions := map[uint32]uint32{10: 1, 11: 2, 12: 1}
+	sessionOf := func(pid uint32) (uint32, error) {
+		s, ok := sessions[pid]
+		if !ok {
+			return 0, errors.New("access denied")
+		}
+		return s, nil
+	}
+
+	got := closablePIDs([]string{"Notepad"}, procs, 1, sessionOf)
+	if want := map[uint32]struct{}{10: {}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("closablePIDs = %v, want %v", got, want)
 	}
 }

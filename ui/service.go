@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -167,6 +168,33 @@ func (s *UIService) CancelOperation(operationID string) error {
 	}
 	s.logResult("CancelOperation", operationID, err, started)
 	return err
+}
+
+// CloseBlockingApps asks the user's own running instances of apps, an item's
+// blocking apps from a Deferred record, to close as their close button would,
+// waits up to 10 seconds, and returns those still running. It never force
+// quits; the user retries the item once the list is empty.
+func (s *UIService) CloseBlockingApps(apps []string) ([]string, error) {
+	started := time.Now()
+	var names []string
+	for _, app := range apps {
+		if app = strings.TrimSpace(app); app != "" {
+			names = append(names, app)
+		}
+	}
+	if len(names) == 0 || len(names) > maxCloseApps {
+		err := fmt.Errorf("between 1 and %d apps are required", maxCloseApps)
+		s.logResult("CloseBlockingApps", "", err, started)
+		return nil, err
+	}
+	ctx, err := s.callContext()
+	if err != nil {
+		s.logResult("CloseBlockingApps", "", err, started)
+		return nil, err
+	}
+	remaining, err := closeAndWait(ctx, names)
+	s.logResult("CloseBlockingApps", "", err, started)
+	return remaining, err
 }
 
 func (s *UIService) logResult(operation, operationID string, err error, started time.Time) {

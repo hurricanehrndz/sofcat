@@ -24,3 +24,25 @@ func matchBlockingApps(apps, running []string) []string {
 func normalizeApp(name string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".exe")
 }
+
+// process is one entry of a process snapshot: its ID and image name.
+type process struct {
+	pid uint32
+	exe string
+}
+
+// closablePIDs returns the IDs of the processes in procs that run one of apps
+// in session, the caller's own: a user may close their own apps, never another
+// session's. A process whose session cannot be read is left out.
+func closablePIDs(apps []string, procs []process, session uint32, sessionOf func(uint32) (uint32, error)) map[uint32]struct{} {
+	pids := make(map[uint32]struct{})
+	for _, p := range procs {
+		if len(matchBlockingApps(apps, []string{p.exe})) == 0 {
+			continue
+		}
+		if s, err := sessionOf(p.pid); err == nil && s == session {
+			pids[p.pid] = struct{}{}
+		}
+	}
+	return pids
+}
