@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -208,17 +210,17 @@ func TestUIServiceWatchEmitsEveryRecordWithOperationID(t *testing.T) {
 	}
 	// Wails dispatches each listener callback in its own goroutine, so delivery
 	// order is not guaranteed; assert that every record arrives instead.
-	emitted := map[sofcatservice.OperationStatus]bool{}
+	var emitted []sofcatservice.OperationStatus
 	for range records {
 		select {
 		case got := <-events:
-			emitted[got] = true
+			emitted = append(emitted, got)
 		case <-time.After(time.Second):
 			t.Fatalf("timed out after %d of %d records", len(emitted), len(records))
 		}
 	}
 	for _, want := range records {
-		if !emitted[want] {
+		if !slices.ContainsFunc(emitted, func(got sofcatservice.OperationStatus) bool { return reflect.DeepEqual(got, want) }) {
 			t.Fatalf("record was never emitted: %#v", want)
 		}
 	}
@@ -249,7 +251,7 @@ func TestUIServiceWatchErrorEmitsNoTerminalEvent(t *testing.T) {
 	}
 	select {
 	case got := <-events:
-		if got != progress {
+		if !reflect.DeepEqual(got, progress) {
 			t.Fatalf("emitted %#v, want the single progress record %#v", got, progress)
 		}
 	case <-time.After(time.Second):

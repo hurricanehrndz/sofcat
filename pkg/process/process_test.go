@@ -726,10 +726,11 @@ func deferOnBlocking(r *installer.Runner, item catalog.Item, installerType strin
 	actualInstalledItems = append(actualInstalledItems, item.DisplayName)
 	if len(item.BlockingApps) > 0 {
 		r.Report.DeferredItems = append(r.Report.DeferredItems, report.DeferredItem{
-			Name:    item.Name,
-			Version: item.Version,
-			Action:  installerType,
-			Reason:  "blocking application(s) running: notepad.exe",
+			Name:         item.Name,
+			Version:      item.Version,
+			Action:       installerType,
+			Reason:       "blocking application(s) running: notepad.exe",
+			BlockingApps: []string{"notepad.exe"},
 		})
 		return "", installer.ErrBlockingApps
 	}
@@ -798,6 +799,13 @@ func TestInstallsDeferredDependencyCascadesTwoLevels(t *testing.T) {
 		"BlockMid":  "dependency BlockLeaf deferred",
 		"BlockTop":  "dependency BlockMid deferred",
 	})
+	// Every dependent carries the leaf's running apps, so the storefront can
+	// offer to close them from the item the user asked for.
+	for _, d := range r.Report.DeferredItems {
+		if !reflect.DeepEqual(d.BlockingApps, []string{"notepad.exe"}) {
+			t.Errorf("%s BlockingApps = %#v, want the dependency's", d.Name, d.BlockingApps)
+		}
+	}
 }
 
 // TestUninstallsDeferredNotFailure verifies a deferred item in the Uninstalls

@@ -112,10 +112,11 @@ func (r *Runner) blockingGate(item catalog.Item, action string) error {
 		return nil
 	}
 	r.Report.DeferredItems = append(r.Report.DeferredItems, report.DeferredItem{
-		Name:    item.Name,
-		Version: item.Version,
-		Action:  action,
-		Reason:  "blocking application(s) running: " + strings.Join(running, ", "),
+		Name:         item.Name,
+		Version:      item.Version,
+		Action:       action,
+		Reason:       "blocking application(s) running: " + strings.Join(running, ", "),
+		BlockingApps: running,
 	})
 	slog.Info("Deferring item: blocking application(s) running", "item", item.DisplayName, "apps", strings.Join(running, ", "))
 	return ErrBlockingApps

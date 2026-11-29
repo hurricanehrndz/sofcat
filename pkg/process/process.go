@@ -275,6 +275,7 @@ func recordDeferredItem(r *installer.Runner, name, version, dependency string) {
 	}
 	if i := slices.IndexFunc(r.Report.DeferredItems, func(dd report.DeferredItem) bool { return dd.Name == dependency }); i >= 0 {
 		d.Code = r.Report.DeferredItems[i].Code
+		d.BlockingApps = r.Report.DeferredItems[i].BlockingApps
 		if d.Code == report.CodeMissingSoftware {
 			d.Reason = r.Report.DeferredItems[i].Reason
 		}

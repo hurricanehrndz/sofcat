@@ -370,6 +370,9 @@ placement codes are zip-item failures: a placed tree edited outside sofcat, and
 a placement sofcat may not write ([Zip items](../site/src/content/docs/zip-items/placements.md#write-roots)).
 `missing_software` is a deferral because software the item requires is not
 installed; the message is the deferral reason, which names that software.
+A `Deferred` record for a blocking-app deferral also carries `blockingApps`,
+the item's `blocking_apps` entries found running; a dependent deferred
+because its dependency was carries the dependency's. Older services omit it.
 
 The service bounds what one client can hold. It handles 32 connections at a
 time, at most 16 of them streams and at most 4 of them `run` requests

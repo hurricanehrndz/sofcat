@@ -963,6 +963,7 @@ func resolveTerminalEvent(itemName string, rep *report.Report) OperationStatus {
 					Message:         deferred.Reason,
 					ErrorCode:       orDefault(deferred.Code, "blocked_by_running_app"),
 					ErrorMessage:    deferred.Reason,
+					BlockingApps:    deferred.BlockingApps,
 				}
 			}
 		}
