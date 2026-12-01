@@ -3,6 +3,7 @@ package installer
 import (
 	"errors"
 	"os"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -80,7 +81,7 @@ func TestSoftwareGateDefers(t *testing.T) {
 				t.Fatalf("err = %v, want ErrMissingSoftware wrapping ErrDeferred", err)
 			}
 			want := report.DeferredItem{Name: "NeedsTools", Version: "1.2.3", Action: tc.action, Reason: tc.want, Code: report.CodeMissingSoftware}
-			if len(r.Report.DeferredItems) != 1 || r.Report.DeferredItems[0] != want {
+			if len(r.Report.DeferredItems) != 1 || !reflect.DeepEqual(r.Report.DeferredItems[0], want) {
 				t.Errorf("deferred = %#v, want %#v", r.Report.DeferredItems, want)
 			}
 			if len(r.Report.FailedItems)+len(r.Report.InstalledItems) != 0 {

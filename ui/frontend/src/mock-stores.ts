@@ -11,6 +11,8 @@ export type MockBehavior = {
   outcome?: "fail" | "missing" | "blocked" | "no-terminal";
   /** The service's message for fail, missing and blocked. */
   reason?: string;
+  /** The apps a blocked item waits on, until closeBlockingApps closes them. */
+  apps?: string[];
   /** An item installed as part of this one's run. */
   dependency?: { itemName: string; displayName: string };
 };
@@ -152,7 +154,7 @@ const apps: MockItem[] = [
     section: "Productivity",
     developer: ACME_IT,
     restartAction: "RequireRestart",
-    mock: { outcome: "blocked", reason: "blocking application(s) running: acmedocs" },
+    mock: { outcome: "blocked", reason: "blocking application(s) running: acmedocs", apps: ["acmedocs"] },
   }),
   item({
     itemName: "AcmeMeet",

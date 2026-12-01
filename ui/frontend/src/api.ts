@@ -28,6 +28,8 @@ export type OperationStatus = {
   canceledBy?: string;
   /** The user whose request started the operation, "" when the service could not tell. */
   requestedBy: string;
+  /** The blocking apps found running, on a blocking-app Deferred record; absent from older services. */
+  blockingApps?: string[];
 };
 
 /** SofCatApi is the entire frontend view of the backend. */
@@ -43,6 +45,11 @@ export type SofCatApi = {
   getBranding(): Promise<Branding>;
   /** getItemIcon resolves the icon the service holds under an item's iconName, with empty fields when it holds none. */
   getItemIcon(iconName: string): Promise<ItemIcon>;
+  /**
+   * closeBlockingApps asks the user's own instances of apps to close, never
+   * forcing them, and resolves with those still running after a short wait.
+   */
+  closeBlockingApps(apps: string[]): Promise<string[]>;
   /** openExternal opens an http(s) URL in the system browser, never in the WebView. */
   openExternal(url: string): Promise<void>;
 };

@@ -10,3 +10,9 @@ package status
 func RunningBlockingApps(apps []string) ([]string, error) {
 	return nil, nil
 }
+
+// CloseBlockingApps has nothing to close off Windows, where the gate never
+// finds a blocking app running.
+func CloseBlockingApps(apps []string) error {
+	return nil
+}

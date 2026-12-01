@@ -260,13 +260,17 @@ func TestScheduleRunAfterMutationEmitsCanceledTerminalEvent(t *testing.T) {
 func TestResolveTerminalEvent(t *testing.T) {
 	rep := report.New()
 	rep.FailedItems = append(rep.FailedItems, report.FailedItem{Name: "DemoFailing", Error: "boom"})
-	rep.DeferredItems = append(rep.DeferredItems, report.DeferredItem{Name: "DemoBlocked", Reason: "blocking application(s) running: notepad"})
+	rep.DeferredItems = append(rep.DeferredItems, report.DeferredItem{Name: "DemoBlocked", Reason: "blocking application(s) running: notepad", BlockingApps: []string{"notepad"}})
 
 	if ev := resolveTerminalEvent("DemoFailing", rep); ev.State != "Failed" || ev.ErrorCode != "item_failed" || ev.ErrorMessage != "boom" {
 		t.Errorf("failed mapping wrong: %#v", ev)
 	}
-	if ev := resolveTerminalEvent("DemoBlocked", rep); ev.State != "Deferred" || ev.ErrorCode != "blocked_by_running_app" {
+	if ev := resolveTerminalEvent("DemoBlocked", rep); ev.State != "Deferred" || ev.ErrorCode != "blocked_by_running_app" || !slices.Equal(ev.BlockingApps, []string{"notepad"}) {
 		t.Errorf("deferred mapping wrong: %#v", ev)
+	}
+	// The storefront reads the apps it offers to close from this key.
+	if line, err := json.Marshal(resolveTerminalEvent("DemoBlocked", rep)); err != nil || !strings.Contains(string(line), `"blockingApps":["notepad"]`) {
+		t.Errorf("deferred record JSON = %s, %v; want blockingApps", line, err)
 	}
 	if ev := resolveTerminalEvent("DemoOptional", rep); ev.State != "Succeeded" {
 		t.Errorf("neither should be Succeeded, got %#v", ev)

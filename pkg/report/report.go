@@ -33,6 +33,9 @@ type DeferredItem struct {
 	Action  string
 	Reason  string
 	Code    string
+	// BlockingApps names the blocking_apps found running, for a deferral by
+	// the blocking-app gate or one inherited from a dependency.
+	BlockingApps []string
 }
 
 // NoActionItem records an item whose status check found nothing to do: an

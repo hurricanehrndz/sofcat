@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -208,17 +210,17 @@ func TestUIServiceWatchEmitsEveryRecordWithOperationID(t *testing.T) {
 	}
 	// Wails dispatches each listener callback in its own goroutine, so delivery
 	// order is not guaranteed; assert that every record arrives instead.
-	emitted := map[sofcatservice.OperationStatus]bool{}
+	var emitted []sofcatservice.OperationStatus
 	for range records {
 		select {
 		case got := <-events:
-			emitted[got] = true
+			emitted = append(emitted, got)
 		case <-time.After(time.Second):
 			t.Fatalf("timed out after %d of %d records", len(emitted), len(records))
 		}
 	}
 	for _, want := range records {
-		if !emitted[want] {
+		if !slices.ContainsFunc(emitted, func(got sofcatservice.OperationStatus) bool { return reflect.DeepEqual(got, want) }) {
 			t.Fatalf("record was never emitted: %#v", want)
 		}
 	}
@@ -249,7 +251,7 @@ func TestUIServiceWatchErrorEmitsNoTerminalEvent(t *testing.T) {
 	}
 	select {
 	case got := <-events:
-		if got != progress {
+		if !reflect.DeepEqual(got, progress) {
 			t.Fatalf("emitted %#v, want the single progress record %#v", got, progress)
 		}
 	case <-time.After(time.Second):
@@ -377,5 +379,86 @@ func TestCaptionTheme(t *testing.T) {
 		if got := captionTheme(accent); got != (application.ThemeSettings{}) {
 			t.Errorf("captionTheme(%q) should be the zero theme", accent)
 		}
+	}
+}
+
+// stubCloseApps replaces the close seams: close records what it was asked to
+// close, and running reports stillRunning(polls) on the polls-th check.
+func stubCloseApps(t *testing.T, timeout time.Duration, stillRunning func(polls int) []string) *[]string {
+	t.Helper()
+	origClose, origRunning, origInterval, origTimeout := closeApps, runningApps, closePollInterval, closeTimeout
+	t.Cleanup(func() {
+		closeApps, runningApps, closePollInterval, closeTimeout = origClose, origRunning, origInterval, origTimeout
+	})
+	var asked []string
+	polls := 0
+	closeApps = func(apps []string) error { asked = apps; return nil }
+	runningApps = func([]string) ([]string, error) { polls++; return stillRunning(polls), nil }
+	closePollInterval = time.Millisecond
+	closeTimeout = timeout
+	return &asked
+}
+
+// The storefront retries the deferred item only when every app is gone, so an
+// app that quits after a moment must be waited for, and the result must be an
+// empty list, not null, for the frontend's length check.
+func TestCloseBlockingAppsWaitsForApps(t *testing.T) {
+	asked := stubCloseApps(t, time.Second, func(polls int) []string {
+		if polls < 3 {
+			return []string{"notepad"}
+		}
+		return nil
+	})
+	service := &UIService{logger: discardLogger(), ctx: context.Background()}
+
+	remaining, err := service.CloseBlockingApps([]string{" notepad ", ""})
+	if err != nil || remaining == nil || len(remaining) != 0 {
+		t.Fatalf("remaining = %#v, err = %v; want an empty list", remaining, err)
+	}
+	if !slices.Equal(*asked, []string{"notepad"}) {
+		t.Errorf("asked to close %v, want the trimmed names", *asked)
+	}
+}
+
+// An app that declines to close (an unsaved document, an elevated window) is
+// reported after the timeout, so the user is told to close it themselves.
+func TestCloseBlockingAppsReportsStillRunning(t *testing.T) {
+	stubCloseApps(t, 10*time.Millisecond, func(int) []string { return []string{"notepad"} })
+	service := &UIService{logger: discardLogger(), ctx: context.Background()}
+
+	if remaining, err := service.CloseBlockingApps([]string{"notepad", "excel"}); err != nil || !slices.Equal(remaining, []string{"notepad"}) {
+		t.Fatalf("remaining = %#v, err = %v; want notepad", remaining, err)
+	}
+}
+
+// Closing the storefront ends the wait instead of holding it for the timeout.
+func TestCloseBlockingAppsStopsOnShutdown(t *testing.T) {
+	stubCloseApps(t, time.Hour, func(int) []string { return []string{"notepad"} })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	service := &UIService{logger: discardLogger(), ctx: ctx}
+
+	if _, err := service.CloseBlockingApps([]string{"notepad"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+// Nothing is closed for an empty or oversized list, or before startup.
+func TestCloseBlockingAppsRejectsInput(t *testing.T) {
+	asked := stubCloseApps(t, time.Second, func(int) []string { return nil })
+	started := &UIService{logger: discardLogger(), ctx: context.Background()}
+
+	if _, err := started.CloseBlockingApps([]string{" ", ""}); err == nil {
+		t.Error("blank names accepted")
+	}
+	tooMany := slices.Repeat([]string{"notepad"}, maxCloseApps+1)
+	if _, err := started.CloseBlockingApps(tooMany); err == nil {
+		t.Error("oversized list accepted")
+	}
+	if _, err := (&UIService{logger: discardLogger()}).CloseBlockingApps([]string{"notepad"}); err == nil {
+		t.Error("close accepted before startup")
+	}
+	if *asked != nil {
+		t.Errorf("asked to close %v", *asked)
 	}
 }

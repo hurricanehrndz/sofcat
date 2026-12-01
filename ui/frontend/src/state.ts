@@ -674,6 +674,7 @@ export function statusRecord(status: OperationStatus): ActivityRecord {
     ...(detail ? { detail } : {}),
     ...(status.state === "Canceled" && status.canceledBy ? { canceledBy: status.canceledBy } : {}),
     ...(status.errorCode ? { errorCode: status.errorCode } : {}),
+    ...(status.blockingApps?.length ? { blockingApps: status.blockingApps } : {}),
   };
 }
 
@@ -777,14 +778,100 @@ export type CardProgress = {
 const WAITING_STATES = new Set([REQUESTED_STATE, "Queued"]);
 
 // The installer's deferral reason when a blocking application is running. An
-// older service sends no errorCode, so the message is matched as well.
+// older service sends neither errorCode nor blockingApps, so the message is
+// matched as well.
 const BLOCKING_APPS = /^blocking application\(s\) running: (.+)$/i;
 
 /** blockingApps names the running applications a Deferred record waits on, when that is its reason. */
 function blockingApps(record: ActivityRecord): string | undefined {
   // missing_software's message already says what to install (Needs …).
-  return record.errorCode === "missing_software" ? undefined : BLOCKING_APPS.exec(record.message.trim())?.[1];
+  if (record.errorCode === "missing_software") {
+    return undefined;
+  }
+  // A dependent deferred by its dependency has its own message but the
+  // dependency's apps.
+  return record.blockingApps?.length
+    ? record.blockingApps.join(", ")
+    : BLOCKING_APPS.exec(record.message.trim())?.[1];
 }
+
+/**
+ * closableApps is what the storefront may offer to close for an operation:
+ * the apps its finished deferral names, else none. Only a service that sends
+ * blockingApps gets the offer; the regex fallback is for wording only. Once
+ * the list shows the item already where the operation asked (a later run got
+ * there), there is nothing left to retry.
+ */
+export function closableApps(
+  operation: Pick<OperationView, "records" | "outcome" | "action">,
+  item: Pick<OptionalInstallItem, "status" | "placements">,
+): string[] {
+  const latest = operation.records[operation.records.length - 1];
+  if (operation.outcome !== "terminal" || latest?.state !== "Deferred" || actionDone(item, operation.action)) {
+    return [];
+  }
+  return latest.blockingApps ?? [];
+}
+
+/**
+ * actionDone is true when the item, or the one placement the action names,
+ * already reads what the action asks for: Installed for an install,
+ * NotInstalled for a removal; for the whole item, every placement does.
+ */
+export function actionDone(
+  item: Pick<OptionalInstallItem, "status" | "placements">,
+  action: Pick<ItemAction, "method" | "placement">,
+): boolean {
+  const want = action.method === "InstallItem" ? "Installed" : "NotInstalled";
+  const placements = (item.placements ?? []).filter((p) => !action.placement || p.name === action.placement);
+  return placements.length > 0 ? placements.every((p) => p.status === want) : item.status === want;
+}
+
+/** closeAppsLabel is the offer's button text. */
+export function closeAppsLabel(apps: string[]): string {
+  return `Close ${apps.join(", ")} and continue`;
+}
+
+/** CloseState is where closing an operation's blocking apps has got to. */
+export type CloseState = { busy: boolean; text: string };
+
+/** closeStart is the state a click on the offer starts, or null while a close is already under way. */
+export function closeStart(current: CloseState | undefined, apps: string[]): CloseState | null {
+  return current?.busy ? null : { busy: true, text: `Closing ${apps.join(", ")}…` };
+}
+
+/**
+ * closeResult decides what follows a close: remaining is the apps still
+ * running, or null when the close itself failed. The request is sent again
+ * (replay) only when every app closed and the item is free to act on; an
+ * item still busy from its last operation says so, so a click is never lost
+ * silently. Null means replay, which clears the state.
+ */
+export function closeResult(apps: string[], remaining: string[] | null, itemBusy: boolean): CloseState | null {
+  if (remaining === null) {
+    return { busy: false, text: `Couldn't close ${apps.join(", ")}.` };
+  }
+  if (remaining.length > 0) {
+    return { busy: false, text: `Still running: ${remaining.join(", ")}. Close them yourself, then try again.` };
+  }
+  if (itemBusy) {
+    return { busy: false, text: "Apps closed. Try again in a moment." };
+  }
+  return null;
+}
+
+/** requestCall is the service request an action sends: the method and its arguments. */
+export function requestCall(
+  item: Pick<OptionalInstallItem, "itemName">,
+  action: Pick<ItemAction, "method" | "placement">,
+): { method: "installItem" | "removeItem"; itemName: string; placement?: string } {
+  return {
+    method: action.method === "InstallItem" ? "installItem" : "removeItem",
+    itemName: item.itemName,
+    placement: action.placement,
+  };
+}
+
 
 /**
  * phaseLabel is a running phase's line. The item's own install or removal uses

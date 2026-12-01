@@ -8,7 +8,9 @@ Any local user can reach the service, so it authorizes each mutation by item, no
 
 The self-serve manifest is per machine, as in Munki, so on a shared machine (fast user switching, Remote Desktop Services) every user sees one self-service selection. The service also authorizes by caller, so one user cannot undo another's request. It records who selected each item in the self-serve manifest's `selected_by` (item name to SID on Windows, uid elsewhere), from the connection, when `installItem` selects an item that has none recorded; a second user selecting the same item succeeds and leaves the record alone. `removeItem`, and an `installItem` for an item waiting for removal (which takes the removal back), are accepted only from that selector or a local administrator; `cancelOperation` only from the user who requested the operation or an administrator. Anyone else gets `not_authorized`, before anything changes. An administrator is a caller whose pipe client token has `BUILTIN\Administrators` enabled (a UAC-filtered token, where the group is deny-only, is not one); on macOS uid 0 or a member of group `admin`. A caller the service cannot resolve is never an administrator and matches no recorded user. An item with no recorded selector (a `default_installs` item, or one selected before selectors were recorded) stays removable by anyone. The selector is cleared when the item's removal completes, in the same file update that prunes its `managed_uninstalls` entry, so the next user to select it becomes its selector; a cancel that puts back the selection also puts back the selector it had. Streaming is not owned: anyone who knows an operation ID can stream it. IDs are therefore 128 random bits from `crypto/rand`, hex encoded, which no other user can guess.
 
-`UIService` binds exactly seven calls backed by the shared `pkg/service.Client`:
+`UIService` binds exactly eight calls. The first seven are backed by the shared
+`pkg/service.Client`; `CloseBlockingApps` runs in the UI process (see Closing
+blocking apps):
 
 1. `ListOptionalInstalls`
 2. `InstallItem`
@@ -17,6 +19,7 @@ The self-serve manifest is per machine, as in Munki, so on a shared machine (fas
 5. `GetBranding`
 6. `CancelOperation`
 7. `GetItemIcon`
+8. `CloseBlockingApps`
 
 `WatchOperation` uses Wails' application-lifetime context and emits typed records only on `sofcat:operation-status`. The frontend imports generated calls through `frontend/src/wails-api.ts`.
 
@@ -370,6 +373,9 @@ placement codes are zip-item failures: a placed tree edited outside sofcat, and
 a placement sofcat may not write ([Zip items](../site/src/content/docs/zip-items/placements.md#write-roots)).
 `missing_software` is a deferral because software the item requires is not
 installed; the message is the deferral reason, which names that software.
+A `Deferred` record for a blocking-app deferral also carries `blockingApps`,
+the item's `blocking_apps` entries found running; a dependent deferred
+because its dependency was carries the dependency's. Older services omit it.
 
 The service bounds what one client can hold. It handles 32 connections at a
 time, at most 16 of them streams and at most 4 of them `run` requests
@@ -561,6 +567,21 @@ a mutation waits at most for another short load or save, never for a run.
 Installed and managed state come only from an authoritative `ListOptionalInstalls`
 refresh performed after a terminal record, never from progress records. A failed
 refresh keeps the prior data and marks it stale.
+
+## Closing blocking apps
+
+A `Deferred` record with `blockingApps` offers "Close <apps> and continue".
+`CloseBlockingApps` runs in the UI process, as the signed-in user, and never
+asks the service: it posts `WM_CLOSE` to the visible top-level windows of the
+listed apps' processes in the user's own session, as their close button
+would, then checks every 500 ms for up to 10 seconds and returns the apps
+still running. It never terminates a process, so an app may ask to save or
+decline; a window of an elevated app refuses the message (UIPI). The check is
+machine-wide, as the service's gate is, so an app another user has open stays
+in the list. On an empty list the storefront sends the deferred operation's
+`installItem` or `removeItem` again; otherwise it asks the user to close the
+rest themselves. Off Windows the gate never defers, and the close does
+nothing.
 
 ## Branding
 

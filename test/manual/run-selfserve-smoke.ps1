@@ -391,6 +391,10 @@ try {
     $terminal = Stream-TerminalEvent $opId
     if (-not $terminal)                 { Fail "no terminal event received for DemoBlocked" }
     if ($terminal.state -ne "Deferred") { Fail "expected terminal Deferred, got '$($terminal.state)'" }
+    # The storefront offers to close exactly these apps, so they must arrive as data.
+    if (-not (@($terminal.blockingApps) -match '^notepad')) {
+        Fail "expected blockingApps to name notepad, got '$(@($terminal.blockingApps) -join ', ')'"
+    }
 } finally {
     Stop-Notepad
 }

@@ -27,12 +27,24 @@ export function CancelOperation(operationID: string): $CancellablePromise<void> 
 }
 
 /**
+ * CloseBlockingApps asks the user's own running instances of apps, an item's
+ * blocking apps from a Deferred record, to close as their close button would,
+ * waits up to 10 seconds, and returns those still running. It never force
+ * quits; the user retries the item once the list is empty.
+ */
+export function CloseBlockingApps(apps: string[]): $CancellablePromise<string[]> {
+    return $Call.ByID(2494486574, apps).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+/**
  * GetBranding returns the organisation branding the service resolved from policy
  * and config. The UI never reads either source itself.
  */
 export function GetBranding(): $CancellablePromise<branding$0.Branding> {
     return $Call.ByID(3076577194).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
@@ -43,7 +55,7 @@ export function GetBranding(): $CancellablePromise<branding$0.Branding> {
  */
 export function GetItemIcon(iconName: string): $CancellablePromise<service$0.ItemIcon> {
     return $Call.ByID(4037101123, iconName).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -53,13 +65,13 @@ export function GetItemIcon(iconName: string): $CancellablePromise<service$0.Ite
  */
 export function InstallItem(itemName: string, placement: string): $CancellablePromise<service$0.AcceptedOperation> {
     return $Call.ByID(1746250097, itemName, placement).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
 export function ListOptionalInstalls(): $CancellablePromise<service$0.OptionalInstallItem[]> {
     return $Call.ByID(2869388195).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -68,7 +80,7 @@ export function ListOptionalInstalls(): $CancellablePromise<service$0.OptionalIn
  */
 export function RemoveItem(itemName: string, placement: string): $CancellablePromise<service$0.AcceptedOperation> {
     return $Call.ByID(153207584, itemName, placement).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -77,8 +89,9 @@ export function WatchOperation(operationID: string): $CancellablePromise<void> {
 }
 
 // Private type creation functions
-const $$createType0 = branding$0.Branding.createFrom;
-const $$createType1 = service$0.ItemIcon.createFrom;
-const $$createType2 = service$0.AcceptedOperation.createFrom;
-const $$createType3 = service$0.OptionalInstallItem.createFrom;
-const $$createType4 = $Create.Array($$createType3);
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = branding$0.Branding.createFrom;
+const $$createType2 = service$0.ItemIcon.createFrom;
+const $$createType3 = service$0.AcceptedOperation.createFrom;
+const $$createType4 = service$0.OptionalInstallItem.createFrom;
+const $$createType5 = $Create.Array($$createType4);

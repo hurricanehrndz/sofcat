@@ -11,6 +11,7 @@ export const api: SofCatApi = {
   cancelOperation: (operationId) => UIService.CancelOperation(operationId),
   getBranding: () => UIService.GetBranding(),
   getItemIcon: (iconName) => UIService.GetItemIcon(iconName),
+  closeBlockingApps: (apps) => UIService.CloseBlockingApps(apps),
   openExternal: (url) => Browser.OpenURL(url),
   onOperationStatus(handler) {
     Events.On("sofcat:operation-status", (event) => {

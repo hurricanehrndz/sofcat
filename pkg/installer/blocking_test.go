@@ -3,6 +3,7 @@ package installer
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestBlockingGateDefers(t *testing.T) {
 	if len(r.Report.DeferredItems) != 1 {
 		t.Fatalf("expected 1 deferred item, got %#v", r.Report.DeferredItems)
 	}
-	if d := r.Report.DeferredItems[0]; d.Name != "DemoBlocked" || d.Action != "install" || !strings.Contains(d.Reason, "notepad") {
+	if d := r.Report.DeferredItems[0]; d.Name != "DemoBlocked" || d.Action != "install" || !strings.Contains(d.Reason, "notepad") || !slices.Equal(d.BlockingApps, []string{"notepad.exe"}) {
 		t.Errorf("unexpected deferred item: %#v", d)
 	}
 	if len(r.Report.FailedItems) != 0 {

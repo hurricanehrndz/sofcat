@@ -1260,6 +1260,15 @@ h2 {
   border-radius: 6px;
 }
 
+/* The offer to close a deferral's blocking apps, under its status line. */
+.close-apps {
+  align-self: flex-start;
+}
+
+#detail-content .close-apps {
+  margin-top: 0.5rem;
+}
+
 /* The one progress bar: the operation being worked on, pinned to the bottom. */
 .strip {
   position: sticky;

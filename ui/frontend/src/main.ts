@@ -27,6 +27,11 @@ import {
   cardStatus,
   appliesToChoices,
   categories,
+  closableApps,
+  closeAppsLabel,
+  closeResult,
+  closeStart,
+  type CloseState,
   deriveAction,
   enteringItems,
   forwardedScroll,
@@ -73,6 +78,7 @@ import {
   splashMs,
   splashShownBefore,
   statusLabel,
+  requestCall,
   statusRecord,
   stripLine,
   stripView,
@@ -195,6 +201,9 @@ let localOperations = 0;
 // The action asked for on each item whose request the service has not
 // answered yet, so its buttons are busy from the click on.
 const requesting = new Map<string, ItemAction>();
+// Closing a deferred operation's blocking apps, by operation: busy while the
+// apps are asked to close, then the line saying which stayed open.
+const closing = new Map<string, CloseState>();
 // Under branding progress: button, the line the announcer last said for each
 // running operation, so each phase is said once however ticks interleave.
 const announced = new Map<string, string>();
@@ -758,6 +767,15 @@ function statusLine(): HTMLParagraphElement {
   return status;
 }
 
+/** closeAppsButton offers to close the apps a deferral waits on; updateCardProgress shows it. */
+function closeAppsButton(): HTMLButtonElement {
+  const offer = document.createElement("button");
+  offer.type = "button";
+  offer.className = "pill pill-outline close-apps";
+  offer.hidden = true;
+  return offer;
+}
+
 function card(item: OptionalInstallItem): HTMLElement {
   const article = document.createElement("article");
   article.className = "card";
@@ -798,6 +816,7 @@ function card(item: OptionalInstallItem): HTMLElement {
   // updateCardProgress). It is a live region, so a change is announced without
   // the whole grid being re-read.
   const status = statusLine();
+  const offer = closeAppsButton();
 
   const actions = document.createElement("p");
   actions.className = "card-actions";
@@ -838,7 +857,7 @@ function card(item: OptionalInstallItem): HTMLElement {
   // mode has no button at all.
   const text = document.createElement("div");
   text.className = "card-text";
-  text.append(name, meta, appliesTo, status);
+  text.append(name, meta, appliesTo, status, offer);
   const body = document.createElement("div");
   body.className = "card-body";
   body.append(glyph, text, ...(actions.childElementCount > 0 ? [actions] : []));
@@ -913,6 +932,16 @@ function updateCardProgress(
     : null;
   const inButton = branding.progress === "button";
   const refused = inButton && operation?.outcome === "active" && Boolean(operation.notice);
+  const apps = operation ? closableApps(operation, item) : [];
+  const closeState = operation && apps.length > 0 ? closing.get(operation.operationId) : undefined;
+  const offer = container.querySelector<HTMLButtonElement>(".close-apps");
+  if (offer) {
+    offer.hidden = apps.length === 0;
+    offer.textContent = closeAppsLabel(apps);
+    // aria-disabled, not hidden, while busy, so the button keeps focus.
+    offer.setAttribute("aria-disabled", String(Boolean(closeState?.busy)));
+    offer.onclick = operation && apps.length > 0 ? () => void closeAndContinue(operation, apps) : null;
+  }
   if (!progress || ((warningsOnly || inButton) && !needsAttention(progress) && !refused)) {
     text.textContent = idleText;
     status.hidden = idleText === "";
@@ -920,11 +949,11 @@ function updateCardProgress(
     spinner.toggleAttribute("hidden", true);
     return;
   }
-  text.textContent = progressText(progress);
+  text.textContent = closeState?.text ?? progressText(progress);
   status.hidden = false;
   // "plain" opts out of the warning box the stylesheet gives finished outcomes.
   status.dataset.outcome = progress.plain ? "plain" : progress.outcome;
-  spinner.toggleAttribute("hidden", inButton || progress.outcome !== "active");
+  spinner.toggleAttribute("hidden", !closeState?.busy && (inButton || progress.outcome !== "active"));
 }
 
 /** cardOf is an item's card in the grid, if the list shows it. */
@@ -1273,10 +1302,8 @@ async function runAction(item: OptionalInstallItem, action: ItemAction): Promise
   const started = new Date().toISOString();
   let operationId = "";
   try {
-    const accepted =
-      action.method === "InstallItem"
-        ? await api.installItem(item.itemName, action.placement)
-        : await api.removeItem(item.itemName, action.placement);
+    const call = requestCall(item, action);
+    const accepted = await api[call.method](call.itemName, call.placement);
     operationId = (accepted.operationId ?? "").trim();
     if (!accepted.accepted || !operationId) {
       throw new Error("the service did not accept the request");
@@ -1314,6 +1341,44 @@ async function runAction(item: OptionalInstallItem, action: ItemAction): Promise
   // and only failures come back through this promise.
   void api.watchOperation(operationId).catch((error) => failOperation(operationId, reason(error)));
 }
+
+/**
+ * closeAndContinue asks the apps a deferred operation waits on to close and,
+ * once none is running, sends the operation's request again (closeResult
+ * decides). Apps that stay open (unsaved work, another user's) are named for
+ * the user to close.
+ */
+async function closeAndContinue(operation: OperationView, apps: string[]): Promise<void> {
+  const id = operation.operationId;
+  const itemName = operation.item.itemName;
+  const started = closeStart(closing.get(id), apps);
+  if (!started) {
+    return;
+  }
+  // The offer goes away with a replay, so focus moves to the item's action.
+  const inDetail = detailContent.contains(document.activeElement);
+  closing.set(id, started);
+  renderCardFor(itemName);
+  let remaining: string[] | null;
+  try {
+    remaining = await api.closeBlockingApps(apps);
+  } catch {
+    // The UI's debug log has why.
+    remaining = null;
+  }
+  // The list may have changed since the deferral; act on the item as it is now.
+  const item = view.items.find((candidate) => candidate.itemName === itemName) ?? operation.item;
+  const state = closeResult(apps, remaining, Boolean(busyOf(itemName)));
+  if (state) {
+    closing.set(id, state);
+    renderCardFor(itemName);
+    return;
+  }
+  closing.delete(id);
+  await runAction(item, operation.action);
+  (inDetail ? detailAction : cardOf(itemName)?.querySelector<HTMLButtonElement>(".card-action"))?.focus();
+}
+
 
 /**
  * cancelOperation asks the service to cancel. An accepted cancel ends the

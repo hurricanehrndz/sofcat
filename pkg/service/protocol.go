@@ -271,6 +271,9 @@ type OperationStatus struct {
 	ErrorMessage    string `json:"errorMessage,omitempty"`
 	CanceledBy      string `json:"canceledBy,omitempty"`
 	RequestedBy     string `json:"requestedBy"`
+	// BlockingApps names the running apps that deferred the item, on a
+	// Deferred record only.
+	BlockingApps []string `json:"blockingApps,omitempty"`
 }
 
 func IsTerminalOperationState(state string) bool {
