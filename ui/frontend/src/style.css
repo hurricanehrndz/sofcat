@@ -907,6 +907,39 @@ button[aria-disabled="true"] {
   background: transparent;
 }
 
+/*
+ * The icons and the toggle belong to the left bar (nav_placement: left),
+ * which turns them on below; the bar across the top keeps its words.
+ */
+.nav-icon,
+.rail-toggle {
+  display: none;
+}
+
+svg.nav-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A list tab has no icon of its own: its first letter on a tile (tabInitial in state.ts). */
+.nav-monogram {
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .category-link[aria-current="true"] {
   background: var(--line-soft);
   font-weight: 600;
@@ -1888,6 +1921,38 @@ h2 {
     overflow-wrap: anywhere;
   }
 
+  :root[data-nav-placement="left"] .nav-link svg.nav-icon {
+    display: block;
+  }
+
+  :root[data-nav-placement="left"] .nav-link .nav-monogram {
+    display: inline-grid;
+  }
+
+  /* The toggle is the bar's last part, under the connection status. */
+  :root[data-nav-placement="left"] .rail-toggle {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    align-self: flex-start;
+    margin: -0.5rem 0 0 0.25rem;
+  }
+
+  :root[data-nav-placement="left"] .rail-toggle:hover {
+    background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+    color: var(--ink);
+  }
+
+  :root[data-nav-placement="left"] .rail-toggle svg.nav-icon {
+    display: block;
+  }
+
   :root[data-nav-placement="left"] .app-bar nav {
     flex-flow: column nowrap;
     gap: 0.125rem;
@@ -1934,8 +1999,9 @@ h2 {
     text-transform: uppercase;
   }
 
-  :root[data-nav-placement="left"][data-category-filter="list"] #category-field,
-  :root[data-nav-placement="left"][data-category-filter="list"] #applies-to-field {
+  /* The rail has no room for the lists, so the selects come back beside the search. */
+  :root[data-nav-placement="left"][data-category-filter="list"]:not([data-rail="collapsed"]) #category-field,
+  :root[data-nav-placement="left"][data-category-filter="list"]:not([data-rail="collapsed"]) #applies-to-field {
     display: none;
   }
 
@@ -1962,6 +2028,118 @@ h2 {
   :root[data-nav-placement="left"] .strip {
     grid-row: 3;
     grid-column: 2;
+  }
+
+  /*
+   * The rail (data-rail="collapsed", applyRail in main.ts): the bar folds to
+   * a column of icons: the product's mark, the pages, the connection's
+   * dot and the toggle at the foot. The labels stay for screen readers and
+   * show as tooltips; the category and applies-to lists give way to their
+   * selects. The admin's app-bar link becomes an icon named by its label.
+   */
+  :root[data-nav-placement="left"] body {
+    transition: grid-template-columns 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] body {
+    grid-template-columns: 4rem minmax(0, 1fr);
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .app-bar-inner {
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem 0.5rem;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .rail-toggle {
+    align-self: center;
+    margin: -0.5rem 0 0;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .product {
+    padding: 0;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] #product-name,
+  :root[data-nav-placement="left"][data-rail="collapsed"] .nav-label,
+  :root[data-nav-placement="left"][data-rail="collapsed"] #connection-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .app-bar nav {
+    align-items: center;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .nav-link {
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] #nav-busy {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .app-bar .category-nav:not([hidden]) {
+    display: none;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .app-bar-end {
+    align-items: center;
+    padding: 0.75rem 0 0;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .connection {
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] #retry {
+    display: inline-grid;
+    place-items: center;
+    padding: 0.375rem;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] #retry[hidden] {
+    display: none;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] #retry svg.nav-icon {
+    display: block;
+    width: 1rem;
+    height: 1rem;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .app-bar-end > .brand-link {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    overflow: hidden;
+    font-size: 0;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .app-bar-end > .brand-link[hidden] {
+    display: none;
+  }
+
+  :root[data-nav-placement="left"][data-rail="collapsed"] .app-bar-end > .brand-link::before {
+    content: "";
+    width: 1.125rem;
+    height: 1.125rem;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/%3E%3C/svg%3E")
+      center / contain no-repeat;
   }
 }
 

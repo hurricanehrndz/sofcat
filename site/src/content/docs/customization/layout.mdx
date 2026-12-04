@@ -51,7 +51,15 @@ Where the app bar sits. The app bar holds the product's mark and name (as
   mark and name are at its top, the pages sit one under another, and the link
   button and connection status are at its foot. The bar stays in place while
   the content scrolls, and the operation strip keeps to the content's side of
-  it.
+  it. Each page has an icon; a list tab's is the first letter of its name.
+
+The button at the column's foot folds it to a rail of icons and back.
+The rail shows the pages' icons, with their names as tooltips, and the
+connection status as a dot. The `link_placement: app_bar` button becomes an
+icon. With `category_filter: list`, the category and applies-to selects come
+back beside the search field while the bar is a rail. The storefront
+remembers the user's choice. Until they make one, a window up to 60rem
+(960pt) wide starts with the rail and a wider one with the full column.
 
 This storefront also has `category_filter: list`:
 

@@ -1572,3 +1572,31 @@ export function forwardedScroll(
   }
   return null;
 }
+
+/** RAIL_KEY is the localStorage key of the user's own choice for the left bar. */
+export const RAIL_KEY = "sofcat.rail.v1";
+
+/**
+ * railCollapsed says whether the left bar (nav_placement: left) shows as a
+ * rail of icons. The user's own choice, once made, holds at any width;
+ * until then a narrow window starts with the rail, so the content keeps its
+ * room, and a wide one with the full bar.
+ */
+export function railCollapsed(saved: string | null, narrow: boolean): boolean {
+  if (saved === "collapsed") {
+    return true;
+  }
+  if (saved === "expanded") {
+    return false;
+  }
+  return narrow;
+}
+
+/**
+ * tabInitial is a list tab's icon in the left bar: the first letter of its
+ * label, upper-cased. Sections have no icon of their own; a branding key for
+ * one would replace this.
+ */
+export function tabInitial(label: string): string {
+  return (Array.from(label.trim())[0] ?? "").toLocaleUpperCase();
+}
