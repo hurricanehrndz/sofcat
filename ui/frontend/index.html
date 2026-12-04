@@ -53,13 +53,19 @@
     <header class="app-bar">
       <div class="app-bar-inner">
         <h1 class="product"><span id="product-mark" class="product-mark" aria-hidden="true"><img alt="" src="/sofcat-icon.png" /></span><span id="product-name">%VITE_PRODUCT_NAME%</span></h1>
-        <!-- main.ts adds a button per list tab (catalog section) before My items. -->
+        <!-- main.ts adds a button per list tab (catalog section) before My items.
+             Each button has an icon, which only the left bar shows, and a
+             label, which the rail keeps for screen readers and the tooltip. -->
         <nav id="primary-nav" aria-label="Primary">
           <!-- Slides to the current page's button (placeMarker in main.ts). -->
           <span id="nav-marker" class="nav-marker" aria-hidden="true"></span>
-          <button type="button" id="nav-mine" class="nav-link" data-view="mine">My items</button>
+          <button type="button" id="nav-mine" class="nav-link" data-view="mine">
+            <svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7.5 12 3.5l8 4v9l-8 4-8-4z" /><path d="m4 7.5 8 4 8-4M12 11.5v9" /></svg>
+            <span class="nav-label">My items</span>
+          </button>
           <button type="button" id="nav-activity" class="nav-link" data-view="activity" aria-keyshortcuts="Control+L">
-            Activity
+            <svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+            <span class="nav-label">Activity</span>
             <svg id="nav-busy" class="spinner" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" hidden>
               <path d="M8 2a6 6 0 1 1-4.24 1.76" />
             </svg>
@@ -85,9 +91,18 @@
           <p id="connection" class="connection" role="status">
             <span class="connection-dot" aria-hidden="true"></span>
             <span id="connection-text">Connecting to the %VITE_PRODUCT_NAME% service…</span>
-            <button type="button" id="retry" class="pill pill-outline" hidden>Retry</button>
+            <button type="button" id="retry" class="pill pill-outline" title="Retry" hidden>
+              <svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" /><path d="M19.5 4v4.5H15" /></svg>
+              <span class="nav-label">Retry</span>
+            </button>
           </p>
         </div>
+        <!-- Folds the left bar to a rail of icons and back (applyRail in
+             main.ts), from the bar's foot in both; the bar across the top
+             has no use for it. -->
+        <button type="button" id="rail-toggle" class="rail-toggle" aria-controls="primary-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">
+          <svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9.5 4v16" /></svg>
+        </button>
       </div>
     </header>
 

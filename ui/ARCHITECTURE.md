@@ -720,7 +720,12 @@ or `SOFCAT_VITE_MOCK_ONLY` marker.
 cache-first startup and up to 100 locally initiated activity records. Activity is
 display history for this UI profile, not inventory, audit, or cross-user history;
 a restart does not resume a stream. Catalog strings are written with `textContent`
-only, and no catalog-provided URL is opened in the WebView.
+only, and no catalog-provided URL is opened in the WebView. `sofcat.rail.v1`
+holds the user's choice to fold the left bar (`nav_placement: left`) to its
+rail of icons or open it (`railCollapsed` in `state.ts`); with none, a window
+up to 60rem wide starts with the rail. While it is a rail, the category and
+applies-to filters are selects beside the search field whatever
+`category_filter` says.
 
 ## Assets and build
 

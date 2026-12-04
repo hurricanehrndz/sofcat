@@ -21,6 +21,8 @@ import {
   opensDetails,
   placementAction,
   placementStatus,
+  railCollapsed,
+  tabInitial,
   withoutLogo,
 } from "./state.ts";
 
@@ -606,4 +608,22 @@ test("the refresh interval is ten minutes unless the service says otherwise", ()
   assert.equal(brandingView({ refreshIntervalSeconds: 1 }).refreshIntervalMs, 60_000, "never under a minute");
   assert.equal(brandingView({ refreshIntervalSeconds: -1 }).refreshIntervalMs, 0, "off");
   assert.equal(brandingView({ refreshIntervalSeconds: 1e12 }).refreshIntervalMs, 2_147_483_000, "what a timer can hold");
+});
+
+test("the left bar follows the user's own choice at any width, else folds to a rail in a narrow window", () => {
+  // No choice yet: the width decides, so a small window keeps its content's room.
+  assert.equal(railCollapsed(null, true), true);
+  assert.equal(railCollapsed(null, false), false);
+  // A choice holds: resizing must not undo what the user just clicked.
+  assert.equal(railCollapsed("collapsed", false), true);
+  assert.equal(railCollapsed("expanded", true), false);
+  // Anything else stored (an older or garbled value) counts as no choice.
+  assert.equal(railCollapsed("bogus", true), true);
+});
+
+test("a list tab's rail icon is the first letter of its label, upper-cased", () => {
+  assert.equal(tabInitial("skills"), "S");
+  assert.equal(tabInitial("  Developer tools"), "D");
+  assert.equal(tabInitial("Émulateurs"), "É");
+  assert.equal(tabInitial(""), "");
 });

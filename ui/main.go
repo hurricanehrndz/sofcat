@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"regexp"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/hurricanehrndz/sofcat/pkg/identity"
 	"github.com/hurricanehrndz/sofcat/pkg/service"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // defaultWindowTitle names the Wails app and window, and is the window title
@@ -54,19 +56,32 @@ func main() {
 	})
 	// The minimum size includes the frame: 720 wide keeps the content above
 	// the stylesheet's 40rem breakpoint, and 440 high fits above the taskbar
-	// of a 1366x768 display at 150% scaling.
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:            defaultWindowTitle,
-		Title:           windowTitle(brand),
-		URL:             "/",
-		Width:           1100,
-		Height:          760,
-		MinWidth:        720,
-		MinHeight:       440,
-		DevToolsEnabled: false,
-		Windows: application.WindowsWindow{
-			CustomTheme: captionTheme(brand.Accent),
-		},
+	// of a 1366x768 display at 150% scaling. Every Mac screen has room for
+	// 960x640 (3:2), where the left bar's full column and the filter row fit.
+	minWidth, minHeight := 720, 440
+	if runtime.GOOS == "darwin" {
+		minWidth, minHeight = 960, 640
+	}
+	// The window opens once the app has started: macOS reads the screens only
+	// then. It is sized to the primary screen's work area (initialSize) and,
+	// like every new window, centred.
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		workW, workH := primaryWorkArea(app)
+		width, height := initialSize(workW, workH, minWidth, minHeight)
+		logger.Debug("window opening", "work_area", fmt.Sprintf("%dx%d", workW, workH), "size", fmt.Sprintf("%dx%d", width, height))
+		app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Name:            defaultWindowTitle,
+			Title:           windowTitle(brand),
+			URL:             "/",
+			Width:           width,
+			Height:          height,
+			MinWidth:        minWidth,
+			MinHeight:       minHeight,
+			DevToolsEnabled: false,
+			Windows: application.WindowsWindow{
+				CustomTheme: captionTheme(brand.Accent),
+			},
+		})
 	})
 
 	logger.Debug("application starting", "result", "start")

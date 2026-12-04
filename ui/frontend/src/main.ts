@@ -84,6 +84,9 @@ import {
   withFailure,
   withLive,
   appliesToLine,
+  RAIL_KEY,
+  railCollapsed,
+  tabInitial,
 } from "./state.ts";
 import type {
   ActiveOperations,
@@ -418,6 +421,7 @@ function applyBranding(next: BrandingView): void {
       brandBanner.append(brandLink);
     }
   }
+  railTitles();
   // A corner keeps the DOM order: the button stays after the text for screen
   // readers, and it is the banner's only stop in the tab order.
   if (next.helpUrl && next.linkPlacement === "banner" && next.linkPosition !== "auto") {
@@ -502,7 +506,7 @@ function renderBanner(): void {
   connectionText.textContent = label;
   // The indicator stays a short right-aligned label; the sentence with the
   // reason is the tooltip and the accessible name.
-  connection.title = detail === label ? "" : detail;
+  connection.title = detail === label && !railShown() ? "" : detail;
   connection.setAttribute("aria-label", detail);
   connection.dataset.source = view.source;
   retryButton.hidden = !showRetry(view);
@@ -543,13 +547,52 @@ function renderNav(): void {
         button.className = "nav-link";
         button.dataset.view = "list";
         button.dataset.tab = tab.key;
-        button.textContent = tab.label;
+        const icon = document.createElement("span");
+        icon.className = "nav-icon nav-monogram";
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = tabInitial(tab.label);
+        const label = document.createElement("span");
+        label.className = "nav-label";
+        label.textContent = tab.label;
+        button.append(icon, label);
         button.addEventListener("click", () => showView("list", tab.key));
         return button;
       }),
     );
+    railTitles();
   }
   markNav();
+}
+
+const railToggle = need<HTMLButtonElement>("#rail-toggle");
+// Up to this width the left bar starts as a rail, until the user picks.
+const narrowWindow = window.matchMedia("(max-width: 60rem)");
+
+function railShown(): boolean {
+  return document.documentElement.dataset.rail === "collapsed";
+}
+
+/** applyRail folds the left bar to its rail of icons, or opens it, as railCollapsed says. */
+function applyRail(): void {
+  const collapsed = railCollapsed(storage.getItem(RAIL_KEY), narrowWindow.matches);
+  document.documentElement.dataset.rail = collapsed ? "collapsed" : "expanded";
+  railToggle.setAttribute("aria-expanded", String(!collapsed));
+  railToggle.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  railToggle.setAttribute("aria-label", railToggle.title);
+  railTitles();
+  // The rail hides the connection's label, so its tooltip has to carry it.
+  renderBanner();
+}
+
+/**
+ * railTitles gives each nav button, and the admin's link in the bar, its
+ * label as a tooltip while the rail hides the label.
+ */
+function railTitles(): void {
+  for (const link of primaryNav.querySelectorAll<HTMLButtonElement>(".nav-link")) {
+    link.title = railShown() ? (link.querySelector(".nav-label")?.textContent?.trim() ?? "") : "";
+  }
+  brandLink.title = railShown() && brandLink.parentElement === appBarEnd ? (brandLink.textContent ?? "") : "";
 }
 
 /** markNav sets aria-current on the nav button of the page shown; none on the detail page. */
@@ -1874,6 +1917,12 @@ function refreshNow(): void {
   void refresh();
 }
 retryButton.addEventListener("click", refreshNow);
+railToggle.addEventListener("click", () => {
+  storage.setItem(RAIL_KEY, railShown() ? "expanded" : "collapsed");
+  applyRail();
+});
+narrowWindow.addEventListener("change", applyRail);
+applyRail();
 navMine.addEventListener("click", () => showView("mine"));
 navActivity.addEventListener("click", () => showView("activity"));
 detailBack.addEventListener("click", closeDetail);
