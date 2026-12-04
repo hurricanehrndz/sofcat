@@ -16,6 +16,7 @@ import (
 	"github.com/hurricanehrndz/sofcat/pkg/identity"
 	"github.com/hurricanehrndz/sofcat/pkg/service"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // defaultWindowTitle names the Wails app and window, and is the window title
@@ -61,18 +62,26 @@ func main() {
 	if runtime.GOOS == "darwin" {
 		minWidth, minHeight = 960, 640
 	}
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:            defaultWindowTitle,
-		Title:           windowTitle(brand),
-		URL:             "/",
-		Width:           1100,
-		Height:          760,
-		MinWidth:        minWidth,
-		MinHeight:       minHeight,
-		DevToolsEnabled: false,
-		Windows: application.WindowsWindow{
-			CustomTheme: captionTheme(brand.Accent),
-		},
+	// The window opens once the app has started: macOS reads the screens only
+	// then. It is sized to the primary screen's work area (initialSize) and,
+	// like every new window, centred.
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		workW, workH := primaryWorkArea(app)
+		width, height := initialSize(workW, workH, minWidth, minHeight)
+		logger.Debug("window opening", "work_area", fmt.Sprintf("%dx%d", workW, workH), "size", fmt.Sprintf("%dx%d", width, height))
+		app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Name:            defaultWindowTitle,
+			Title:           windowTitle(brand),
+			URL:             "/",
+			Width:           width,
+			Height:          height,
+			MinWidth:        minWidth,
+			MinHeight:       minHeight,
+			DevToolsEnabled: false,
+			Windows: application.WindowsWindow{
+				CustomTheme: captionTheme(brand.Accent),
+			},
+		})
 	})
 
 	logger.Debug("application starting", "result", "start")
