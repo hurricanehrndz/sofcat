@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"regexp"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -54,15 +55,20 @@ func main() {
 	})
 	// The minimum size includes the frame: 720 wide keeps the content above
 	// the stylesheet's 40rem breakpoint, and 440 high fits above the taskbar
-	// of a 1366x768 display at 150% scaling.
+	// of a 1366x768 display at 150% scaling. Every Mac screen has room for
+	// 960x640 (3:2), where the left bar's full column and the filter row fit.
+	minWidth, minHeight := 720, 440
+	if runtime.GOOS == "darwin" {
+		minWidth, minHeight = 960, 640
+	}
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:            defaultWindowTitle,
 		Title:           windowTitle(brand),
 		URL:             "/",
 		Width:           1100,
 		Height:          760,
-		MinWidth:        720,
-		MinHeight:       440,
+		MinWidth:        minWidth,
+		MinHeight:       minHeight,
 		DevToolsEnabled: false,
 		Windows: application.WindowsWindow{
 			CustomTheme: captionTheme(brand.Accent),
