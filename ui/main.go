@@ -51,6 +51,11 @@ func main() {
 			Handler: application.BundledAssetFileServer(bundledAssets()),
 		},
 		Icon: windowIcon(brand),
+		// The storefront is its one window: closing it quits, as on Windows,
+		// instead of leaving a windowless app in the Dock.
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
 	})
 	// The minimum size includes the frame: 720 wide keeps the content above
 	// the stylesheet's 40rem breakpoint, and 440 high fits above the taskbar
