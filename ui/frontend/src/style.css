@@ -1003,8 +1003,9 @@ h2 {
 /*
  * The list's heading and the filters (branding filter_placement, set as
  * data-filter-placement on the root). right, the default, puts them on one
- * row, heading left and filters right, and wraps the filters under the heading
- * when the row is too narrow; left puts the filters above the heading, as
+ * row, heading left and filters right. The fields give up width (14rem down
+ * to 8rem each) before the row wraps, and the filters go under the heading
+ * only when even that does not fit; left puts the filters above the heading, as
  * before the key. Below 40rem both give the filters the full width. Only the
  * filters move, so the focus order (nav, search, category, cards) is the same
  * in both.
@@ -1022,8 +1023,10 @@ h2 {
   margin: 0;
 }
 
+/* The filters take what the heading leaves; their floor is every field at its narrowest. */
 .list-head search {
-  margin-left: auto;
+  flex: 1 1 0;
+  min-width: min-content;
 }
 
 :root[data-filter-placement="left"] .list-head {
@@ -1034,20 +1037,25 @@ h2 {
 
 :root[data-filter-placement="left"] .list-head search {
   order: -1;
-  margin-left: 0;
 }
 
 .filters {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
+  gap: 0.75rem 1rem;
   align-items: end;
+  justify-content: flex-end;
+}
+
+:root[data-filter-placement="left"] .filters {
+  justify-content: flex-start;
 }
 
 .filters p {
   display: flex;
+  flex: 0 1 14rem;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 8rem;
   margin: 0;
 }
 
@@ -1058,7 +1066,8 @@ h2 {
 
 .filters input,
 .filters select {
-  min-width: 14rem;
+  width: 100%;
+  min-width: 0;
   /* A fixed height for both, so the two boxes and their labels line up:
      WebKit on macOS ignores a select's vertical padding, which left the
      category box shorter than the search box and its label lower. */
@@ -2076,7 +2085,10 @@ h2 {
   /* A narrow window gives the filters the full width, one under the other. */
   .list-head search {
     flex: 1 1 100%;
-    margin-left: 0;
+  }
+
+  .filters {
+    flex-wrap: wrap;
   }
 
   .filters p {
