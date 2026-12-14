@@ -68,6 +68,8 @@ import {
   restartBadge,
   shouldAcceptRecord,
   showLoading,
+  showRefreshing,
+  REFRESH_INDICATOR_MS,
   showRetry,
   splashLeft,
   splashMs,
@@ -120,6 +122,7 @@ function need<E extends Element>(selector: string): E {
 }
 
 const loading = need<HTMLDivElement>("#loading");
+const refreshing = need<HTMLElement>("#refreshing");
 const connection = need<HTMLParagraphElement>("#connection");
 const connectionText = need<HTMLSpanElement>("#connection-text");
 const retryButton = need<HTMLButtonElement>("#retry");
@@ -1223,6 +1226,33 @@ function renderLoading(): void {
       part.toggleAttribute("inert", up);
     }
   }
+  renderRefreshing();
+}
+
+// Refreshes in flight (they can overlap: a timed one, Retry), and when the
+// first of them began. The indicator waits REFRESH_INDICATOR_MS of it.
+let refreshesInFlight = 0;
+let refreshingSince = 0;
+let refreshingTimer: number | undefined;
+
+/**
+ * renderRefreshing shows the small indicator while a refresh is in flight,
+ * after a short wait, and never over the loading screen. The page stays
+ * usable (no inert); the list is marked busy for assistive technology.
+ */
+function renderRefreshing(): void {
+  window.clearTimeout(refreshingTimer);
+  const since = refreshesInFlight > 0 ? performance.now() - refreshingSince : 0;
+  const up = showRefreshing(refreshesInFlight, since, !loading.hidden);
+  refreshing.hidden = !up;
+  if (up) {
+    grid.setAttribute("aria-busy", "true");
+  } else {
+    grid.removeAttribute("aria-busy");
+    if (refreshesInFlight > 0 && loading.hidden) {
+      refreshingTimer = window.setTimeout(renderRefreshing, Math.max(0, REFRESH_INDICATOR_MS - since));
+    }
+  }
 }
 
 function render(): void {
@@ -1770,6 +1800,10 @@ document.addEventListener("visibilitychange", () => {
 
 async function refresh(): Promise<void> {
   lastRefreshAt = Date.now();
+  if (refreshesInFlight++ === 0) {
+    refreshingSince = performance.now();
+  }
+  renderRefreshing();
   // Only operations that ended before this request are released: a list
   // fetched earlier may not show their result yet. A failed fetch releases
   // them too, so a button is never stuck busy while offline.
@@ -1788,6 +1822,7 @@ async function refresh(): Promise<void> {
   for (const operationId of ended) {
     active = releaseOperation(active, operationId);
   }
+  refreshesInFlight--;
   render();
 }
 

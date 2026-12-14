@@ -52,6 +52,7 @@ import {
   restartBadge,
   shouldAcceptRecord,
   showLoading,
+  showRefreshing,
   showRetry,
   pageSplashMs,
   splashLeft,
@@ -1414,4 +1415,14 @@ test("F5, Ctrl+R and Cmd+R ask for a refresh, once per press", () => {
   assert.equal(isRefreshKey(key({ altKey: true })), false);
   assert.equal(isRefreshKey(key({ repeat: true })), false);
   assert.equal(isRefreshKey(key({ key: "F6" })), false);
+});
+
+test("showRefreshing waits out quick refreshes and yields to the loading screen", () => {
+  assert.equal(showRefreshing(0, 5000, false), false, "nothing in flight");
+  assert.equal(showRefreshing(1, 100, false), false, "too soon: no flash");
+  assert.equal(showRefreshing(1, 299, false), false);
+  assert.equal(showRefreshing(1, 300, false), true, "after the wait");
+  assert.equal(showRefreshing(2, 900, false), true, "overlapping refreshes");
+  assert.equal(showRefreshing(1, 900, true), false, "the loading screen says it already");
+  assert.equal(showRefreshing(1, 50, false, 0), true, "a custom wait");
 });

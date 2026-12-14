@@ -607,3 +607,26 @@ test("the refresh interval is ten minutes unless the service says otherwise", ()
   assert.equal(brandingView({ refreshIntervalSeconds: -1 }).refreshIntervalMs, 0, "off");
   assert.equal(brandingView({ refreshIntervalSeconds: 1e12 }).refreshIntervalMs, 2_147_483_000, "what a timer can hold");
 });
+
+// The refresh indicator sits in the app bar's end, on screen in every nav and
+// banner placement. It is a status that is hidden by attribute, never inert,
+// keeps its place while hidden, and has a spinner for builds without a GIF.
+test("the refresh indicator is a non-blocking status in the app bar", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("./style.css", import.meta.url), "utf8");
+  const shell = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
+  const tag = html.match(/<span id="refreshing"[^>]*>/)?.[0] ?? "";
+  assert.match(tag, /role="status"/);
+  assert.match(tag, /aria-live="polite"/);
+  assert.match(tag, /data-icon="%VITE_LOADING_ICON%"/);
+  assert.match(tag, /\bhidden\b/);
+  assert.match(html, /src="\/%VITE_LOADING_ICON%"/);
+  assert.match(html, /Refreshing…/);
+  assert.ok(html.indexOf('id="refreshing"') > html.indexOf('id="app-bar-end"'), "inside the bar's end");
+  assert.match(css, /\.refreshing\[hidden\]\s*\{[^}]*visibility: hidden/, "no layout shift");
+  assert.match(css, /\.refreshing\[data-icon\$="\.gif"\] \.spinner/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.refreshing/);
+  assert.match(shell, /refreshing\.hidden = !up/);
+  assert.match(shell, /"aria-busy", "true"/);
+  assert.doesNotMatch(shell, /refreshing\.toggleAttribute\("inert"/);
+});

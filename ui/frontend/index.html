@@ -82,6 +82,18 @@
         <!-- The bar's end: the admin's link for link_placement: app_bar, then
              the connection status, kept together when the bar wraps. -->
         <div id="app-bar-end" class="app-bar-end">
+          <!-- A background refresh is under way (renderRefreshing in main.ts):
+               the list stays usable, so this is a spinner and not the loading
+               screen. The brand's loading.gif when the build has one, else the
+               spinner. It keeps its place while hidden, so showing it moves
+               nothing. -->
+          <span id="refreshing" class="refreshing" role="status" aria-live="polite" data-icon="%VITE_LOADING_ICON%" hidden>
+            <img class="refreshing-mark" alt="" src="/%VITE_LOADING_ICON%" width="18" height="18" />
+            <svg class="spinner" aria-hidden="true" width="18" height="18" viewBox="0 0 16 16">
+              <path d="M8 2a6 6 0 1 1-4.24 1.76" />
+            </svg>
+            <span class="visually-hidden">Refreshing…</span>
+          </span>
           <p id="connection" class="connection" role="status">
             <span class="connection-dot" aria-hidden="true"></span>
             <span id="connection-text">Connecting to the %VITE_PRODUCT_NAME% service…</span>

@@ -1149,6 +1149,24 @@ export function showLoading(view: ListView, splashMs = 0, elapsedMs = 0): boolea
   return view.source === "loading" || splashLeft(splashMs, elapsedMs) > 0;
 }
 
+/** REFRESH_INDICATOR_MS is how long a refresh runs before its indicator shows. */
+export const REFRESH_INDICATOR_MS = 300;
+
+/**
+ * showRefreshing is true when the small refresh indicator should show: a
+ * refresh is in flight (inFlight, how many), it has run for waitMs (sinceMs,
+ * from when the first of them began) so a quick one flashes nothing, and the
+ * loading screen is not up, which says the same thing in full.
+ */
+export function showRefreshing(
+  inFlight: number,
+  sinceMs: number,
+  loadingScreenUp: boolean,
+  waitMs = REFRESH_INDICATOR_MS,
+): boolean {
+  return inFlight > 0 && !loadingScreenUp && sinceMs >= waitMs;
+}
+
 /**
  * splashLeft is how many ms of the splash remain, or 0 once it is over or
  * there is none. While it is above 0 the screen's content shows without the

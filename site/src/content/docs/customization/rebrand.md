@@ -30,7 +30,7 @@ Keep brands under `branding/`, which git ignores.
 | `brand.env` | yes | Names, publisher, identifier and installer allowlist; see [`brand.env`](#brandenv). |
 | `icon.ico` | no | Exe icon (Explorer, Start menu, Add or remove programs). Defaults to the SofCat icon. |
 | `icon.png` | no | Window and taskbar icon (256x256 is best) and the app-bar mark when no runtime logo is set. Defaults to the SofCat icon. |
-| `loading.gif` | no | The mark on the loading screen, which shows while the storefront first connects to the service. It is drawn in a 72px square; an animated GIF plays, except for a user who asked for reduced motion, who sees `icon.png`. Defaults to `icon.png`. |
+| `loading.gif` | no | The mark on the loading screen, which shows while the storefront first connects to the service. It is drawn in a 72px square; an animated GIF plays, except for a user who asked for reduced motion, who sees `icon.png`. Defaults to `icon.png`. It is also the small indicator at the end of the app bar while the storefront refreshes its list in the background (after a moment, so a quick refresh shows nothing); a build without one shows a plain spinner there, and a reader who asked for reduced motion sees the still spinner. |
 | `write-roots.yaml` | no | Where zip items may be placed, compiled in. Defaults to `${ProgramData}\<NAME>` on Windows and `/Library/Application Support/<NAME>` on macOS, the directory holding the config and `Data`. Managed policy can add more. See [Write roots](/zip-items/placements/#write-roots). |
 | `branding.yaml` | no | Storefront branding compiled into the service, which no config or policy overrides. See [Built-in branding](#built-in-branding). |
 

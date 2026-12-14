@@ -932,6 +932,49 @@ button[aria-disabled="true"] {
   max-width: 100%;
 }
 
+/*
+ * The refresh indicator: a small spinner at the bar's end while a background
+ * refresh runs (renderRefreshing in main.ts). Hidden, it keeps its 18px so
+ * showing it moves nothing. The brand's loading.gif when the build has one
+ * (data-icon), else the spinner; a reader who asked for reduced motion gets
+ * the still spinner in place of the GIF.
+ */
+.refreshing {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.refreshing[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
+.refreshing .spinner,
+.refreshing .refreshing-mark {
+  position: absolute;
+  inset: 0;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.refreshing[data-icon$=".gif"] .spinner,
+.refreshing:not([data-icon$=".gif"]) .refreshing-mark {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refreshing[data-icon$=".gif"] .refreshing-mark {
+    display: none;
+  }
+
+  .refreshing[data-icon$=".gif"] .spinner {
+    display: block;
+  }
+}
+
 .connection {
   display: inline-flex;
   align-items: center;

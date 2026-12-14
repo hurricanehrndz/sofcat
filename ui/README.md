@@ -162,7 +162,10 @@ badges, a deferral, and Cancel during the download.
 - `?serial`: operations work one at a time and the rest stay queued, as on the
   service (the mock otherwise runs them side by side).
 - `?slowlist=<ms>`: the item list answers after that long (default 250), as
-  when the service queues it behind running installs.
+  when the service queues it behind running installs. With a saved list (load
+  the page twice) the list stays usable and, after 300 ms, the small refresh
+  indicator shows at the bar's end until the answer arrives. The full loading
+  screen is only for a first run with nothing saved.
 - `?scrollbar=slim`: branding `scrollbar: slim`, a thin scrollbar on the
   content alone, starting under the banner and the bar.
 - `?dialog`: branding `item_view: dialog` over the store's branding, so items
