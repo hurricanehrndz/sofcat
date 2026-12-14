@@ -2,8 +2,10 @@ package manifest
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -37,9 +39,10 @@ func TestSaveSelfServePersistsAndDropsLists(t *testing.T) {
 		SelectedBy:          map[string]string{"GoogleChrome": "S-1-5-21-1-2-3-1001"},
 		PlacementSelections: map[string][]string{"GoogleChrome": {"claude"}},
 		// These must be dropped on save.
-		Includes: []string{"other-manifest"},
-		Catalogs: []string{"prod"},
-		Updates:  []string{"SomeUpdate"},
+		Includes:      []string{"other-manifest"},
+		Catalogs:      []string{"prod"},
+		Updates:       []string{"SomeUpdate"},
+		FeaturedItems: []string{"GoogleChrome"},
 	}
 	if err := SaveSelfServe(path, saved); err != nil {
 		t.Fatalf("SaveSelfServe failed: %v", err)
@@ -67,8 +70,12 @@ func TestSaveSelfServePersistsAndDropsLists(t *testing.T) {
 		t.Fatalf("expected PlacementSelections persisted, got %#v", got.PlacementSelections)
 	}
 	// Save nils these lists; they marshal as `[]` and load back empty (not nil).
-	if len(got.Includes) != 0 || len(got.Catalogs) != 0 || len(got.Updates) != 0 {
-		t.Fatalf("expected includes/catalogs/updates dropped, got %#v", got)
+	if len(got.Includes) != 0 || len(got.Catalogs) != 0 || len(got.Updates) != 0 || len(got.FeaturedItems) != 0 {
+		t.Fatalf("expected includes/catalogs/updates/featured_items dropped, got %#v", got)
+	}
+	// featured_items is the admin's; the self-serve file never even names it.
+	if data, err := os.ReadFile(path); err != nil || strings.Contains(string(data), "featured_items") {
+		t.Fatalf("self-serve file holds featured_items (err %v):\n%s", err, data)
 	}
 }
 

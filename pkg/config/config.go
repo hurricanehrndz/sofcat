@@ -191,6 +191,10 @@ type Branding struct {
 	// window's own, down its whole right edge) or slim (a thin one on the
 	// content alone, starting under the banner and the bar).
 	Scrollbar string `yaml:"scrollbar,omitempty"`
+	// Home is each tab's landing view: grid (the default, the whole list
+	// sorted by name) or shelves (a Featured row and one row per category
+	// above the whole list, until a search or a filter).
+	Home string `yaml:"home,omitempty"`
 	// RefreshInterval is how often an open storefront fetches the list again: a
 	// duration such as 10m (the default), at least 1m, or 0 for never.
 	RefreshInterval string `yaml:"refresh_interval,omitempty"`

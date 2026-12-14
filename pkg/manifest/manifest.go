@@ -20,6 +20,9 @@ type Item struct {
 	Uninstalls       []string `yaml:"managed_uninstalls"`
 	Updates          []string `yaml:"managed_updates"`
 	Catalogs         []string `yaml:"catalogs"`
+	// FeaturedItems names the items the storefront shows first, in this
+	// order. It offers nothing: a name counts only if the item is offered.
+	FeaturedItems []string `yaml:"featured_items,omitempty"`
 	// ConditionalItems is resolved by Expand; read the lists of its output.
 	ConditionalItems []ConditionalItem `yaml:"conditional_items,omitempty"`
 	// SelectedBy is the self-serve file's record of who selected each item:

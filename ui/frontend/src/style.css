@@ -2084,6 +2084,347 @@ h2 {
   }
 }
 
+/*
+ * home: shelves (data-home on the root). Each list's landing, above the
+ * grid until a search or a filter: a Featured row of large tiles, a shelf
+ * per category of compact ones, then the whole list's heading over the
+ * grid. Every row scrolls sideways and snaps to a tile; it reaches out over
+ * main's side padding, so a tile scrolls to the window's content edge and
+ * the first one still lines up with the page. Only the landing's own classes
+ * are styled here, so home: grid, the default, draws the page as before.
+ */
+.shelves {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  margin: 0.5rem 0 0.75rem;
+  animation: rise-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+#category-shelves {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+#category-shelves:empty {
+  display: none;
+}
+
+.shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2rem;
+  margin-bottom: 0.375rem;
+}
+
+.shelf-head-all {
+  margin: 0.25rem 0 0;
+}
+
+.shelf-title {
+  margin: 0;
+  font-size: calc(1.25rem * var(--title-scale, 1));
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.shelf-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.shelf-see-all {
+  padding: 0.25rem 0.5rem;
+  margin-right: -0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.shelf-see-all:hover {
+  background: var(--accent-soft);
+}
+
+/* See all's text lines up with the row's end, unless the scroll buttons
+   come after it. */
+.shelf-see-all:has(+ .shelf-scrollers:not([hidden])) {
+  margin-right: 0;
+}
+
+.shelf-scrollers {
+  display: inline-flex;
+  gap: 0.375rem;
+}
+
+.shelf-scroll {
+  display: inline-grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  padding: 0;
+  border: 1px solid var(--line-soft);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.shelf-scroll svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.shelf-scroll:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+/* The block padding is the room a hovered tile lifts and casts its shadow
+   in, which a scroller would otherwise clip. */
+.shelf-row {
+  display: grid;
+  grid-auto-columns: 17.5rem;
+  grid-auto-flow: column;
+  gap: 1rem;
+  margin: -0.5rem -2rem -1rem;
+  padding: 0.5rem 2rem 1.25rem;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 2rem;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+/* No scrollbar under the rows, whichever the scrollbar key draws: a trackpad
+   or a sideways wheel scrolls them, the scroll buttons page them and Tab
+   brings each tile into view. */
+:root[data-home] .shelf-row::-webkit-scrollbar {
+  display: none;
+  height: 0;
+}
+
+.shelf-row > li {
+  display: flex;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+.hero-row {
+  grid-auto-columns: calc((100% - 1.25rem) / 2);
+  gap: 1.25rem;
+}
+
+/* One featured item has the row to itself. */
+.hero-row:has(> li:only-child) {
+  grid-auto-columns: 100%;
+}
+
+/* A narrow list shows one hero at a time, the next one peeking in. */
+@container (max-width: 46rem) {
+  .hero-row {
+    grid-auto-columns: calc(100% - 2.5rem);
+  }
+}
+
+.tile {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.625rem;
+  min-width: 0;
+  padding: 0.875rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    transform 150ms ease,
+    box-shadow 150ms ease,
+    border-color 150ms ease;
+}
+
+@media (hover: hover) {
+  .tile:hover {
+    transform: translateY(-2px);
+    border-color: var(--line);
+    box-shadow:
+      0 8px 20px var(--shadow),
+      0 1px 3px var(--shadow);
+  }
+}
+
+.tile:has(:focus-visible) {
+  border-color: var(--accent);
+}
+
+.tile p {
+  margin: 0;
+}
+
+.tile-hero {
+  justify-content: flex-start;
+  gap: 0.75rem;
+  padding: 1.25rem 1.375rem 1.25rem;
+  border-color: color-mix(in srgb, var(--accent) 16%, var(--line-soft));
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent-soft) 100%, transparent), transparent 70%),
+    linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 70%, var(--surface)), var(--surface));
+}
+
+.tile-eyebrow {
+  color: var(--accent);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Glyph, name and developer, then the action at the far end; an action too
+   wide for the tile (a long admin label) takes a line of its own. */
+.tile-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.875rem;
+}
+
+.tile-text {
+  display: flex;
+  flex: 1 1 5.5rem;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.tile-name {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+/* A long name takes two lines, then is cut short. */
+.tile-name .card-open {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.tile-hero .tile-name {
+  font-size: 1.0625rem;
+}
+
+.tile .card-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile .glyph {
+  border-radius: 22%;
+  box-shadow:
+    0 1px 2px var(--shadow),
+    0 2px 6px var(--shadow);
+}
+
+/* An item's own icon has its own shape: the shadow follows it. */
+.tile .glyph[data-icon] {
+  box-shadow: none;
+  filter: drop-shadow(0 2px 4px var(--shadow));
+}
+
+.glyph-hero {
+  width: 4rem;
+  height: 4rem;
+  font-size: 1.375rem;
+}
+
+.tile-hero .glyph {
+  box-shadow:
+    0 2px 4px var(--shadow),
+    0 6px 16px var(--shadow);
+}
+
+.tile-description {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.tile-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.375rem;
+  margin-left: auto;
+}
+
+.tile-shelf .pill {
+  padding: 0.375rem 0.9375rem;
+}
+
+/* Under progress: button the action is its bar and Cancel comes beside it,
+   its place kept, as on a card: the action keeps its place and size as its
+   phase changes. A hero has room for both at the end of its row; a compact
+   tile gives them a row of their own, the bar as wide as the tile. */
+:root[data-progress="button"] .tile-actions {
+  flex-direction: row;
+  align-items: center;
+}
+
+:root[data-progress="button"] .tile-hero .card-action {
+  width: 9rem;
+}
+
+:root[data-progress="button"] .tile-shelf .tile-actions {
+  flex: 1 1 100%;
+  margin-left: 0;
+}
+
+:root[data-progress="button"] .tile-shelf .card-action {
+  flex: 1;
+}
+
+:root[data-progress="button"] .tile .card-cancel {
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile:hover {
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

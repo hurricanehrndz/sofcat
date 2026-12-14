@@ -276,6 +276,18 @@ func TestResolveScrollbar(t *testing.T) {
 	}
 }
 
+// home is a closed set: an unknown value must leave the UI's default, the
+// plain grid, rather than a landing the UI has no rule for.
+func TestResolveHome(t *testing.T) {
+	for in, want := range map[string]string{
+		"grid": "grid", "Shelves": "shelves", "SHELVES": "shelves", "": "", "shelf": "", "featured": "",
+	} {
+		if got := resolve(config.Branding{Home: in}).Home; got != want {
+			t.Errorf("home %q resolved to %q, want %q", in, got, want)
+		}
+	}
+}
+
 // nav_placement and category_filter are closed sets: an unknown value must
 // leave the UI's defaults, the bar at the top and the Category select, so a
 // typo never moves the bar.

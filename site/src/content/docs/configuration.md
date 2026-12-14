@@ -120,7 +120,7 @@ every key.
 | File | What it shows |
 | --- | --- |
 | [`example_config.yaml`](https://github.com/hurricanehrndz/sofcat/blob/main/examples/example_config.yaml) | The agent's `config.yaml`: repository, credentials, service settings and the `branding:` block. |
-| [`example_manifest.yaml`](https://github.com/hurricanehrndz/sofcat/blob/main/examples/example_manifest.yaml) | A manifest: managed, optional and default installs, updates, uninstalls and `conditional_items`. |
+| [`example_manifest.yaml`](https://github.com/hurricanehrndz/sofcat/blob/main/examples/example_manifest.yaml) | A manifest: managed, optional and default installs, updates, uninstalls, `featured_items` and `conditional_items`. |
 | [`example_catalog.yaml`](https://github.com/hurricanehrndz/sofcat/blob/main/examples/example_catalog.yaml) | A catalog as `makecatalogs` writes it: installers, checks, dependencies, action labels and required software. |
 | [`example_package-info.yaml`](https://github.com/hurricanehrndz/sofcat/blob/main/examples/example_package-info.yaml) | One item's package info, the input to `makecatalogs`. |
 | [`placements.yaml`](https://github.com/hurricanehrndz/sofcat/blob/main/examples/placements.yaml) | Placements for zip items. See [Zip items](/zip-items/overview/). |

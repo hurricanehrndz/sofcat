@@ -6,9 +6,14 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/hurricanehrndz/sofcat/pkg/catalog"
@@ -171,5 +176,61 @@ func TestGetOptionalItemsCachesIcons(t *testing.T) {
 	}
 	if got := readIcon(cfg, "tool.png"); got.Mime != "image/png" {
 		t.Errorf("the listed icon is not in the cache: %#v", got)
+	}
+}
+
+// featuredRank counts the expanded featured_items over the listed items only:
+// top level, then true blocks, then the next manifest; a repeat keeps its
+// first rank; a name not offered, not installable here or under a false block
+// takes none. A required item that is also offered is ranked like any other.
+func TestGetOptionalItemsFeaturedRank(t *testing.T) {
+	cfg := config.Configuration{AppDataPath: filepath.Clean(t.TempDir()), CachePath: t.TempDir(), Catalogs: []string{"base"}}
+	origManifest, origCatalog := manifestGet, catalogGet
+	t.Cleanup(func() { manifestGet, catalogGet = origManifest, origCatalog })
+	manifestGet = func(config.Configuration) ([]manifest.Item, []string, error) {
+		return []manifest.Item{
+			{
+				Name:             "site",
+				Installs:         []string{"Required"},
+				OptionalInstalls: []string{"A", "B", "C", "D", "Nowhere", "Required", "NoEntry"},
+				FeaturedItems:    []string{"Unoffered", "C", "A", "C"},
+				ConditionalItems: []manifest.ConditionalItem{
+					{Condition: `os == "plan9"`, FeaturedItems: []string{"D"}},
+					{Condition: fmt.Sprintf("os == %q", runtime.GOOS), FeaturedItems: []string{"Nowhere", "Required", "B"}},
+				},
+			},
+			{Name: "included", OptionalInstalls: []string{"E"}, FeaturedItems: []string{"E", "NoEntry", "A"}},
+		}, nil, nil
+	}
+	catalogGet = func(config.Configuration) (map[int]map[string]catalog.Item, error) {
+		c := map[string]catalog.Item{"Nowhere": {Name: "Nowhere", InstallableCondition: `hostname == "no-such-host.invalid"`}}
+		for _, name := range []string{"A", "B", "C", "D", "E", "Required", "Unoffered"} {
+			c[name] = catalog.Item{Name: name}
+		}
+		return map[int]map[string]catalog.Item{1: c}, nil
+	}
+
+	items, err := getOptionalItems(cfg, peer{})
+	if err != nil {
+		t.Fatalf("getOptionalItems failed: %v", err)
+	}
+	got := map[string]int{}
+	for _, it := range items {
+		got[it.ItemName] = it.FeaturedRank
+	}
+	want := map[string]int{"C": 1, "A": 2, "Required": 3, "B": 4, "E": 5, "NoEntry": 6, "D": 0}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("featured ranks = %v, want %v", got, want)
+	}
+
+	// An unfeatured item carries no featuredRank on the wire.
+	for _, it := range items {
+		data, err := json.Marshal(it)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has := strings.Contains(string(data), `"featuredRank"`); has != (it.FeaturedRank != 0) {
+			t.Errorf("%s: featuredRank on the wire = %v, rank %d: %s", it.ItemName, has, it.FeaturedRank, data)
+		}
 	}
 }

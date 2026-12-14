@@ -19,5 +19,6 @@
   "progress-button": "store=apps&progress=button",
   "progress-button-strip": "store=apps&progress=button&serial",
   "side-nav-recipe": "store=apps&nav=left&categories=list&dialog&progress=button",
+  "home-shelves": "store=skills&branding=%7B%22home%22%3A%22shelves%22%7D",
   "catalog-skills": "store=skills"
 }

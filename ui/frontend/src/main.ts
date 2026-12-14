@@ -29,6 +29,7 @@ import {
   categories,
   deriveAction,
   enteringItems,
+  featured,
   forwardedScroll,
   fromCache,
   glyphTone,
@@ -36,6 +37,7 @@ import {
   iconKey,
   iconSource,
   insertRecord,
+  isLanding,
   actionText,
   actionProgress,
   announcement,
@@ -66,6 +68,7 @@ import {
   requestErrorText,
   resolveTab,
   restartBadge,
+  shelves,
   shouldAcceptRecord,
   showLoading,
   showRetry,
@@ -145,6 +148,10 @@ const appliesToList = need<HTMLDivElement>("#applies-to-list");
 const listHead = need<HTMLDivElement>(".list-head");
 const resultStatus = need<HTMLParagraphElement>("#result-status");
 const grid = need<HTMLDivElement>("#item-grid");
+const shelvesHome = need<HTMLDivElement>("#home-shelves");
+const featuredShelf = need<HTMLElement>("#featured-shelf");
+const featuredRow = need<HTMLUListElement>("#featured-shelf .shelf-row");
+const categoryShelves = need<HTMLDivElement>("#category-shelves");
 const activityList = need<HTMLOListElement>("#activity-list");
 const activityEmpty = need<HTMLParagraphElement>("#activity-empty");
 const viewDetail = need<HTMLElement>("#view-detail");
@@ -455,6 +462,7 @@ function applyBranding(next: BrandingView): void {
   root.dataset.appBarBrand = next.appBarBrand;
   root.dataset.progress = next.progress;
   root.dataset.scrollbar = next.scrollbar;
+  root.dataset.home = next.home;
   // The tab order and the Software tab's heading are branding too, and so
   // are how a card opens its item and where running work shows.
   renderNav();
@@ -927,17 +935,28 @@ function updateCardProgress(
   spinner.toggleAttribute("hidden", inButton || progress.outcome !== "active");
 }
 
-/** cardOf is an item's card in the grid, if the list shows it. */
+/**
+ * cardOf is the card an item was opened from, if the list shows it: its tile
+ * on the landing's row it was opened from (branding home: shelves) while that
+ * row shows, else its card in the grid.
+ */
 function cardOf(itemName: string): HTMLElement | null {
-  return grid.querySelector<HTMLElement>(`[data-item="${CSS.escape(itemName)}"]`);
+  const selector = `[data-item="${CSS.escape(itemName)}"]`;
+  const tileCard =
+    openedIn?.isConnected && openedIn.closest("[hidden]") === null ? openedIn.querySelector<HTMLElement>(selector) : null;
+  return tileCard ?? grid.querySelector<HTMLElement>(selector);
 }
 
-/** renderCardFor refreshes one item's card in place, keeping the rest of the grid untouched. */
+/**
+ * renderCardFor refreshes one item's cards in place, its grid card and its
+ * tiles on the landing alike, keeping the rest of the list untouched.
+ */
 function renderCardFor(itemName: string): void {
-  const article = cardOf(itemName);
   const item = view.items.find((candidate) => candidate.itemName === itemName);
-  if (article && item) {
-    paintCard(article, item);
+  if (item) {
+    for (const article of viewHome.querySelectorAll<HTMLElement>(`[data-item="${CSS.escape(itemName)}"]`)) {
+      paintCard(article, item);
+    }
   }
   if (item && detailItemName === itemName) {
     // Under button the item's buttons carry the progress, so they are
@@ -956,6 +975,10 @@ function renderGrid(): void {
   const tab = currentTab();
   const listed = listedItems();
   const shown = visibleItems(listed, searchInput.value, categorySelect.value, appliesToSelect.value);
+  renderShelves(
+    listed,
+    branding.home === "shelves" && !mine && isLanding(searchInput.value, categorySelect.value, appliesToSelect.value),
+  );
   // The Software tab keeps the admin's heading; a section tab is headed by its name.
   homeHeading.textContent = mine
     ? "My items"
@@ -1033,6 +1056,315 @@ function renderGrid(): void {
     shown.length === listed.length
       ? `Showing all ${listed.length} items.`
       : `Showing ${shown.length} of ${listed.length} items.`;
+}
+
+// How many items a category's shelf on the landing shows; See all shows the rest.
+const SHELF_SIZE = 10;
+// The landing's row an item was last opened from (openDetail), so its tile,
+// not its card in the grid, is what the dialog grows out of and what gets
+// focus back; null when it was opened from the grid.
+let openedIn: Element | null = null;
+let shelfIds = 0;
+
+/** A tile on the landing: large in the Featured row, compact on a category's shelf. */
+type TileKind = "hero" | "shelf";
+
+/**
+ * tile builds an item's card on the landing (branding home: shelves). It has
+ * the grid card's parts under the grid card's classes (the action, Cancel,
+ * the status line and the name that opens the item), so paintCard keeps
+ * every tile in step with the item's card in the grid, progress and all.
+ * Its name is the control that opens the item in either item view, since a
+ * tile has no room for a Details button.
+ */
+function tile(item: OptionalInstallItem, kind: TileKind): HTMLElement {
+  const article = document.createElement("article");
+  article.className = `tile tile-${kind}`;
+  article.dataset.item = item.itemName;
+
+  const glyph = document.createElement("span");
+  glyph.className = kind === "hero" ? "glyph glyph-hero" : "glyph";
+  glyph.setAttribute("aria-hidden", "true");
+  setGlyph(glyph, item);
+
+  const name = document.createElement("h4");
+  name.className = "tile-name";
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "card-open";
+  if (branding.itemView === "dialog") {
+    open.setAttribute("aria-haspopup", "dialog");
+  }
+  open.textContent = item.displayName;
+  open.addEventListener("click", (event) => openDetail(item, event.detail === 0, article));
+  name.append(open);
+
+  // A shelf is its category already, so a compact tile names the developer only.
+  const meta = document.createElement("p");
+  meta.className = "card-meta";
+  meta.textContent = item.developer ?? "";
+  meta.hidden = meta.textContent === "";
+
+  const text = document.createElement("div");
+  text.className = "tile-text";
+  text.append(name, meta);
+
+  const status = statusLine();
+  const actions = document.createElement("p");
+  actions.className = "card-actions tile-actions";
+  const derived = deriveAction(item);
+  if (derived) {
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = `pill card-action ${derived.kind === "undo" ? "pill-outline" : "pill-primary"}`;
+    action.addEventListener("click", () => void runAction(item, derived));
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "pill pill-outline card-cancel";
+    cancel.hidden = true;
+    cancel.addEventListener("click", () => cancelFrom(cancel));
+    actions.append(action, cancel);
+  }
+  const head = document.createElement("div");
+  head.className = "tile-head";
+  head.append(glyph, text, ...(actions.childElementCount > 0 ? [actions] : []));
+
+  if (kind === "hero") {
+    const eyebrow = document.createElement("p");
+    eyebrow.className = "tile-eyebrow";
+    eyebrow.textContent = item.category ?? "";
+    eyebrow.hidden = eyebrow.textContent === "";
+    const description = document.createElement("p");
+    description.className = "tile-description";
+    description.textContent = item.description ?? "";
+    description.hidden = description.textContent === "";
+    article.append(eyebrow, head, description, status);
+  } else {
+    text.append(status);
+    article.append(head);
+  }
+  // As on a grid card, a click anywhere off its buttons opens the item.
+  article.addEventListener("click", (event) => {
+    const selecting = !(document.getSelection()?.isCollapsed ?? true);
+    if (opensDetails(event.target instanceof Element ? event.target : null, selecting)) {
+      openDetail(item, false, article);
+    }
+  });
+  paintCard(article, item);
+  return article;
+}
+
+/**
+ * syncRow puts items' tiles in a landing row, in order. Like renderGrid it
+ * keeps a tile whose item is unchanged and repaints it in place, so a
+ * refresh that changes nothing moves nothing and a button's bar eases on; a
+ * changed item's tile is rebuilt in its own list item, and a focused button
+ * on it hands focus to its replacement.
+ */
+function syncRow(row: HTMLElement, items: OptionalInstallItem[], kind: TileKind): void {
+  const focused = row.contains(document.activeElement) ? document.activeElement : null;
+  const focusedItem = focused?.closest<HTMLElement>(".tile")?.dataset.item;
+  const focusedClass = ["card-action", "card-cancel"].find((name) => focused?.classList.contains(name)) ?? "card-open";
+  const kept = new Map([...row.children].map((child) => [(child as HTMLElement).dataset.key, child as HTMLLIElement]));
+  const wanted = items.map((item) => {
+    const source = JSON.stringify([branding.itemView, item]);
+    let entry = kept.get(item.itemName);
+    const current = entry?.firstElementChild as HTMLElement | null | undefined;
+    if (entry && current && cardSources.get(current) === source) {
+      paintCard(current, item);
+      return entry;
+    }
+    const fresh = tile(item, kind);
+    cardSources.set(fresh, source);
+    if (!entry) {
+      entry = document.createElement("li");
+      entry.dataset.key = item.itemName;
+    }
+    entry.replaceChildren(fresh);
+    return entry;
+  });
+  const keep = new Set<Element>(wanted);
+  for (const child of [...row.children]) {
+    if (!keep.has(child)) {
+      child.remove();
+    }
+  }
+  wanted.forEach((entry, index) => {
+    if (row.children[index] !== entry) {
+      row.insertBefore(entry, row.children[index] ?? null);
+    }
+  });
+  if (focusedItem !== undefined && !row.contains(document.activeElement)) {
+    const owner = row.querySelector<HTMLElement>(`[data-item="${CSS.escape(focusedItem)}"]`);
+    const target = owner?.querySelector<HTMLButtonElement>(`.${focusedClass}`);
+    (target && !target.hidden && !target.disabled ? target : owner?.querySelector<HTMLElement>(".card-open"))?.focus();
+  }
+  placeShelfArrows(row);
+}
+
+/** A chevron for a shelf's scroll buttons: left for back, right for on. */
+function chevron(back: boolean): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", back ? "M10 3 5 8l5 5" : "M6 3l5 5-5 5");
+  svg.append(path);
+  return svg;
+}
+
+/**
+ * shelfTools gives a landing row's heading its scroll buttons, which page
+ * the row back and on for a pointer with no sideways scroll. They are out of
+ * the tab order and hidden from screen readers: the keyboard reaches every
+ * tile with Tab, which scrolls it into view, and a screen reader reads the
+ * row as the list it is.
+ */
+function shelfTools(row: HTMLElement): HTMLDivElement {
+  const tools = document.createElement("div");
+  tools.className = "shelf-tools";
+  const scrollers = document.createElement("span");
+  scrollers.className = "shelf-scrollers";
+  for (const back of [true, false]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "shelf-scroll";
+    button.dataset.direction = back ? "back" : "on";
+    button.tabIndex = -1;
+    button.setAttribute("aria-hidden", "true");
+    button.append(chevron(back));
+    button.addEventListener("click", () => {
+      const step = Math.max(row.clientWidth * 0.8, 1);
+      row.scrollBy({ left: back ? -step : step, behavior: reducedMotion.matches ? "auto" : "smooth" });
+    });
+    scrollers.append(button);
+  }
+  tools.append(scrollers);
+  row.addEventListener("scroll", () => placeShelfArrows(row), { passive: true });
+  shelfSizes.observe(row);
+  return tools;
+}
+
+/** placeShelfArrows turns a row's scroll buttons off at its ends, and hides them when it does not scroll. */
+function placeShelfArrows(row: Element): void {
+  const scrollers = row.closest(".shelf")?.querySelector<HTMLElement>(".shelf-scrollers");
+  if (!scrollers) {
+    return;
+  }
+  const end = row.scrollWidth - row.clientWidth;
+  scrollers.hidden = end <= 1;
+  const [back, on] = scrollers.children as unknown as [HTMLButtonElement, HTMLButtonElement];
+  back.disabled = row.scrollLeft <= 1;
+  on.disabled = row.scrollLeft >= end - 1;
+}
+const shelfSizes = new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    placeShelfArrows(entry.target);
+  }
+});
+featuredShelf.querySelector(".shelf-head")?.append(shelfTools(featuredRow));
+
+/**
+ * shelfSection builds a category's shelf: its heading, See all, which picks
+ * the category in the Category filter as the select does, and its row.
+ */
+function shelfSection(): HTMLElement {
+  shelfIds += 1;
+  const id = `shelf-${shelfIds}`;
+  const section = document.createElement("section");
+  section.className = "shelf";
+  section.setAttribute("aria-labelledby", id);
+  const head = document.createElement("div");
+  head.className = "shelf-head";
+  const title = document.createElement("h3");
+  title.className = "shelf-title";
+  title.id = id;
+  const row = document.createElement("ul");
+  row.className = "shelf-row";
+  row.setAttribute("aria-labelledby", id);
+  const tools = shelfTools(row);
+  const seeAll = document.createElement("button");
+  seeAll.type = "button";
+  seeAll.className = "shelf-see-all";
+  seeAll.textContent = "See all";
+  seeAll.addEventListener("click", (event) => seeAllOf(section.dataset.category ?? "", event.detail === 0));
+  tools.prepend(seeAll);
+  head.append(title, tools);
+  section.append(head, row);
+  return section;
+}
+
+/**
+ * seeAllOf shows the whole of a shelf's category: the same choice the
+ * Category select (or the bar's list) makes, which collapses the landing to
+ * the grid. The page goes back to its top, and focus to the choice just
+ * made, since the button that had it is gone with the landing.
+ */
+function seeAllOf(category: string, focusVisible: boolean): void {
+  categorySelect.value = category;
+  if (categorySelect.value !== category) {
+    return;
+  }
+  filterChanged();
+  window.scrollTo({ top: 0 });
+  document.querySelector("main")?.scrollTo({ top: 0 });
+  const listed = categoryList.querySelector<HTMLElement>('[aria-current="true"]');
+  focusQuietly(categorySelect.getClientRects().length > 0 || !listed ? categorySelect : listed, focusVisible);
+}
+
+/**
+ * renderShelves draws the list's landing (branding home: shelves) above the
+ * grid while show says the list is not narrowed: the Featured row, then a
+ * shelf per category (categories() order, "Other" last) and the whole
+ * list's heading over the grid. With neither a featured item nor a category
+ * there is nothing to show above the grid, and the landing is the grid.
+ * Rows and shelves are kept and updated in place (syncRow), so a refresh
+ * that changes nothing leaves them, and their scroll, as they are.
+ */
+function renderShelves(listed: OptionalInstallItem[], show: boolean): void {
+  const top = show ? featured(listed) : [];
+  const rows = show ? shelves(listed, SHELF_SIZE) : [];
+  shelvesHome.hidden = top.length === 0 && rows.length === 0;
+  if (shelvesHome.hidden) {
+    return;
+  }
+  featuredShelf.hidden = top.length === 0;
+  syncRow(featuredRow, top, "hero");
+  const kept = new Map(
+    [...categoryShelves.children].map((child) => [(child as HTMLElement).dataset.shelf, child as HTMLElement]),
+  );
+  const wanted = rows.map((row) => {
+    const key = row.category.toLowerCase();
+    const section = kept.get(key) ?? shelfSection();
+    section.dataset.shelf = key;
+    section.dataset.category = row.category;
+    const title = section.querySelector<HTMLHeadingElement>(".shelf-title");
+    if (title && title.textContent !== row.label) {
+      title.textContent = row.label;
+    }
+    // No filter picks the items with no category, and the grid is just below.
+    const seeAll = section.querySelector<HTMLButtonElement>(".shelf-see-all");
+    if (seeAll) {
+      seeAll.hidden = row.category === "";
+      seeAll.setAttribute("aria-label", `See all ${row.total} in ${row.label}`);
+    }
+    const list = section.querySelector<HTMLElement>(".shelf-row");
+    if (list) {
+      syncRow(list, row.items, "shelf");
+    }
+    return section;
+  });
+  const keep = new Set<Element>(wanted);
+  for (const child of [...categoryShelves.children]) {
+    if (!keep.has(child)) {
+      child.remove();
+    }
+  }
+  wanted.forEach((section, index) => {
+    if (categoryShelves.children[index] !== section) {
+      categoryShelves.insertBefore(section, categoryShelves.children[index] ?? null);
+    }
+  });
 }
 
 /**
@@ -1514,7 +1846,8 @@ function setHomeHidden(hidden: boolean): void {
  * item_view dialog. focusVisible false (a pointer opened it) opens the dialog
  * without a focus ring on its close button; the page keeps its own.
  */
-function openDetail(item: OptionalInstallItem, focusVisible = true): void {
+function openDetail(item: OptionalInstallItem, focusVisible = true, from: Element | null = null): void {
+  openedIn = from?.closest(".shelf-row") ?? null;
   if (branding.itemView === "dialog") {
     openDialog(item, focusVisible);
     return;
@@ -1537,7 +1870,11 @@ function openDetail(item: OptionalInstallItem, focusVisible = true): void {
  * top of the list instead.
  */
 function focusCard(itemName: string, focusVisible = true): void {
-  const control = cardOf(itemName)?.querySelector<HTMLButtonElement>(`.${openControl(branding.itemView)}`);
+  const card = cardOf(itemName);
+  // A tile on the landing opens its item by its name in either item view.
+  const control =
+    card?.querySelector<HTMLButtonElement>(`.${openControl(branding.itemView)}`) ??
+    card?.querySelector<HTMLButtonElement>(".card-open");
   focusQuietly(control ?? searchInput, focusVisible);
 }
 
@@ -1809,16 +2146,20 @@ function showView(next: View, tab?: string): void {
     // The list page stays up from one list to the next, so its heading
     // eases in by hand; a page coming back from Activity brings its own.
     if (!reducedMotion.matches && viewHome.getAnimations().length === 0) {
-      listHead.animate([{ opacity: 0, transform: "translateY(0.375rem)" }, { opacity: 1, transform: "none" }], {
-        duration: 220,
-        easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
-      });
+      for (const part of [listHead, shelvesHome]) {
+        part.animate([{ opacity: 0, transform: "translateY(0.375rem)" }, { opacity: 1, transform: "none" }], {
+          duration: 220,
+          easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        });
+      }
     }
     // The list tabs and My items share the grid; only switching lists rebuilds
     // it, so Back from the detail page can refocus the card it came from. Each
     // list has its own categories. Emptying it first lets the new list's
     // cards all ease in, those it shares with the old one too.
     grid.replaceChildren();
+    featuredRow.replaceChildren();
+    categoryShelves.replaceChildren();
     renderCategories();
     renderAppliesTo();
     renderGrid();

@@ -12,6 +12,7 @@ import {
   icons,
   offline,
   categoryFilter,
+  home,
   navPlacement,
   progress,
   scrollbar,
@@ -286,6 +287,7 @@ export const api: SofCatApi = {
   // running work into the buttons, either way; `?nav=left` puts the bar
   // down the side and `?categories=list` lists the categories in it;
   // `?scrollbar=slim` gives the content its own thin scrollbar;
+  // `?home=shelves` gives each list a Featured row and category shelves;
   // `?branding=` is a JSON object of any other fields, under those.
   getBranding: () =>
     Promise.resolve({
@@ -296,6 +298,7 @@ export const api: SofCatApi = {
       ...(navPlacement() ? { navPlacement: navPlacement() } : {}),
       ...(categoryFilter() ? { categoryFilter: categoryFilter() } : {}),
       ...(scrollbar() ? { scrollbar: scrollbar() } : {}),
+      ...(home() ? { home: home() } : {}),
     }),
   openExternal(url) {
     window.open(url, "_blank", "noopener,noreferrer");

@@ -111,6 +111,11 @@ export class Branding {
     "scrollbar": string;
 
     /**
+     * Home is one of Homes, or "" for the UI's default, grid.
+     */
+    "home": string;
+
+    /**
      * RefreshIntervalSeconds is how often an open storefront fetches the list
      * again: 0 for the UI's default, DefaultRefreshInterval, and -1 for never.
      */
@@ -198,6 +203,9 @@ export class Branding {
         }
         if (!("scrollbar" in $$source)) {
             this["scrollbar"] = "";
+        }
+        if (!("home" in $$source)) {
+            this["home"] = "";
         }
         if (!("refreshIntervalSeconds" in $$source)) {
             this["refreshIntervalSeconds"] = 0;

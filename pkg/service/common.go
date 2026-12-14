@@ -358,10 +358,11 @@ func brandingSummary(b branding.Branding) (string, error) {
 		BannerHeight         string   `json:"bannerHeight"`
 		ItemView             string   `json:"itemView"`
 		Scrollbar            string   `json:"scrollbar"`
+		Home                 string   `json:"home"`
 		Progress             string   `json:"progress"`
 		RefreshSeconds       int      `json:"refreshIntervalSeconds"`
 		Sections             []string `json:"sections,omitempty"`
-	}{b.Title, b.Tagline, b.HelpURL, b.HelpLabel, b.LinkPlacement, b.LinkPosition, b.Accent, b.LogoMime, len(logo), b.BackgroundMime, len(background), b.BackgroundText, b.ListHeading, b.AppliesToFilterLabel, b.TitleSize, b.TaglineSize, b.ContentWidth, b.FilterPlacement, b.NavPlacement, b.CategoryFilter, b.AppBarBrand, b.BannerStyle, b.BannerAlign, b.BannerHeight, b.ItemView, b.Scrollbar, b.Progress, b.RefreshIntervalSeconds, b.Sections})
+	}{b.Title, b.Tagline, b.HelpURL, b.HelpLabel, b.LinkPlacement, b.LinkPosition, b.Accent, b.LogoMime, len(logo), b.BackgroundMime, len(background), b.BackgroundText, b.ListHeading, b.AppliesToFilterLabel, b.TitleSize, b.TaglineSize, b.ContentWidth, b.FilterPlacement, b.NavPlacement, b.CategoryFilter, b.AppBarBrand, b.BannerStyle, b.BannerAlign, b.BannerHeight, b.ItemView, b.Scrollbar, b.Home, b.Progress, b.RefreshIntervalSeconds, b.Sections})
 	return string(line), err
 }
 
@@ -880,7 +881,31 @@ func getOptionalItems(cfg config.Configuration, caller peer) ([]OptionalInstallI
 		}
 		items = append(items, item)
 	}
+	rankFeatured(items, manifests)
 	return items, nil
+}
+
+// rankFeatured sets each listed item's FeaturedRank from the expanded admin
+// manifests' featured_items, read in manifest order: 1 for the first listed
+// item named, 2 for the next, and so on. A repeated name keeps its first rank,
+// and a name the list does not hold (not offered, or not installable here)
+// takes no rank, so the ranks run 1..n without gaps.
+func rankFeatured(items []OptionalInstallItem, manifests []manifest.Item) {
+	index := make(map[string]int, len(items))
+	for i, it := range items {
+		index[it.ItemName] = i
+	}
+	rank := 0
+	for _, m := range manifests {
+		for _, name := range m.FeaturedItems {
+			i, ok := index[name]
+			if !ok || items[i].FeaturedRank != 0 {
+				continue
+			}
+			rank++
+			items[i].FeaturedRank = rank
+		}
+	}
 }
 
 // firstCatalogItem returns the first-catalog-wins catalog item for name and the

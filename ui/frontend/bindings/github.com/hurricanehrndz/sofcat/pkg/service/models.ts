@@ -99,6 +99,13 @@ export class OptionalInstallItem {
     "lastOperationId"?: string;
 
     /**
+     * FeaturedRank is the item's place in the admin manifests'
+     * featured_items, from 1, counted over the listed items only; 0, and
+     * absent on the wire, when the item is not featured.
+     */
+    "featuredRank"?: number;
+
+    /**
      * ActionLabels holds the labels the item or its placements set, keyed
      * by catalog.ActionLabelKeys; the UI supplies the rest.
      */
@@ -153,18 +160,18 @@ export class OptionalInstallItem {
      * Creates a new OptionalInstallItem instance from a string or object.
      */
     static createFrom($$source: any = {}): OptionalInstallItem {
-        const $$createField17_0 = $$createType0;
-        const $$createField18_0 = $$createType1;
-        const $$createField19_0 = $$createType3;
+        const $$createField18_0 = $$createType0;
+        const $$createField19_0 = $$createType1;
+        const $$createField20_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("actionLabels" in $$parsedSource) {
-            $$parsedSource["actionLabels"] = $$createField17_0($$parsedSource["actionLabels"]);
+            $$parsedSource["actionLabels"] = $$createField18_0($$parsedSource["actionLabels"]);
         }
         if ("appliesTo" in $$parsedSource) {
-            $$parsedSource["appliesTo"] = $$createField18_0($$parsedSource["appliesTo"]);
+            $$parsedSource["appliesTo"] = $$createField19_0($$parsedSource["appliesTo"]);
         }
         if ("placements" in $$parsedSource) {
-            $$parsedSource["placements"] = $$createField19_0($$parsedSource["placements"]);
+            $$parsedSource["placements"] = $$createField20_0($$parsedSource["placements"]);
         }
         return new OptionalInstallItem($$parsedSource as Partial<OptionalInstallItem>);
     }

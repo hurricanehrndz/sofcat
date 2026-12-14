@@ -71,6 +71,10 @@ import {
   visibleItems,
   appliesToChoices,
   ALL_APPLIES_TO,
+  OTHER_SHELF_LABEL,
+  featured,
+  isLanding,
+  shelves,
   withFailure,
   withLive,
 } from "./state.ts";
@@ -150,6 +154,60 @@ test("filtering does not mutate the source list", () => {
 test("categories are unique, non-empty and sorted", () => {
   const withDuplicates = [...catalogItems, item({ itemName: "x", category: "development" }), item({ itemName: "y" })];
   assert.deepEqual(categories(withDuplicates), ["browsers", "Development", "Productivity"]);
+});
+
+// branding home: shelves shows the landing only on a list nobody has narrowed:
+// any search text or either filter is a question the plain grid answers.
+test("the landing shows only with no search text and no filter chosen", () => {
+  assert.equal(isLanding("", ALL_CATEGORIES, ALL_APPLIES_TO), true);
+  assert.equal(isLanding("   ", ALL_CATEGORIES), true, "blank search text is none");
+  assert.equal(isLanding("notes", ALL_CATEGORIES), false);
+  assert.equal(isLanding("", "Writing"), false);
+  assert.equal(isLanding("", ALL_CATEGORIES, "Codex"), false);
+});
+
+test("featured lists ranked items by rank, then name, and ignores a bad cached rank", () => {
+  const list = [
+    item({ itemName: "c", displayName: "C", featuredRank: 2 }),
+    item({ itemName: "a", displayName: "A" }),
+    item({ itemName: "b", displayName: "B", featuredRank: 1 }),
+    item({ itemName: "d", displayName: "D", featuredRank: 2 }),
+    item({ itemName: "z", displayName: "Z", featuredRank: 0 }),
+    item({ itemName: "n", displayName: "N", featuredRank: -1 }),
+    item({ itemName: "s", displayName: "S", featuredRank: "1" }),
+    item({ itemName: "x", displayName: "X", featuredRank: Number.NaN }),
+  ];
+  assert.deepEqual(featured(list).map((i) => i.itemName), ["b", "c", "d"]);
+  assert.deepEqual(featured([]), []);
+});
+
+test("shelves follow the category order, cap each row and end with Other", () => {
+  const list = [
+    item({ itemName: "w2", displayName: "Zebra", category: "Writing" }),
+    item({ itemName: "w1", displayName: "Alpha", category: "writing" }),
+    item({ itemName: "w3", displayName: "Middle", category: "Writing" }),
+    item({ itemName: "d1", displayName: "Data one", category: "Data" }),
+    item({ itemName: "o1", displayName: "Loose" }),
+    item({ itemName: "o2", displayName: "Blank", category: "  " }),
+  ];
+  const rows = shelves(list, 2);
+  assert.deepEqual(
+    rows.map((row) => [row.category, row.label, row.items.map((i) => i.itemName), row.total]),
+    [
+      ["Data", "Data", ["d1"], 1],
+      // A category spelt two ways is one shelf, under the spelling the filter shows.
+      ["Writing", "Writing", ["w1", "w3"], 3],
+      ["", OTHER_SHELF_LABEL, ["o2", "o1"], 2],
+    ],
+  );
+  // The shelf's category is the value the Category filter takes for it.
+  assert.deepEqual(rows.slice(0, -1).map((row) => row.category), categories(list));
+});
+
+test("a list with no categories has no shelves, nor one of only Other", () => {
+  assert.deepEqual(shelves([item({ itemName: "a" }), item({ itemName: "b" })], 8), []);
+  assert.deepEqual(shelves([], 8), []);
+  assert.deepEqual(shelves([item({ category: "Data" })], 8).map((row) => row.label), ["Data"]);
 });
 
 const sectioned = [

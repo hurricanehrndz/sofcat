@@ -73,6 +73,7 @@ func managedFields(c *Configuration) map[string]any {
 		"branding.progress":                &c.Branding.Progress,
 		"branding.item_view":               &c.Branding.ItemView,
 		"branding.scrollbar":               &c.Branding.Scrollbar,
+		"branding.home":                    &c.Branding.Home,
 		"branding.refresh_interval":        &c.Branding.RefreshInterval,
 	}
 }

@@ -250,6 +250,16 @@ test("only the window's own top and bottom chords reach the content", () => {
   assert.equal(forwardedScroll(key("End", { ctrlKey: true, shiftKey: true }), "body", 400), null, "Ctrl+Shift+End");
 });
 
+// The plain grid is the landing from before the key, so no key, an older
+// service, a cached payload or a typo must all keep it.
+test("the home is grid or shelves; anything else is grid", () => {
+  assert.equal(brandingView({ home: "shelves" }).home, "shelves");
+  assert.equal(brandingView({ home: "grid" }).home, "grid");
+  for (const home of [undefined, "", "shelf", "SHELVES", 1, "constructor"]) {
+    assert.equal(brandingView({ home }).home, "grid", String(home));
+  }
+});
+
 // Keyboard and screen-reader users open an item with one button on its card,
 // and closing the item gives that button focus back: Details on a page, the
 // item's name in dialog mode, where the card has no Details button.

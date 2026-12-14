@@ -75,6 +75,11 @@ export function scrollbar(): string {
   return params().get("scrollbar") ?? "";
 }
 
+/** home is `?home=`: the branding home to serve, "" for the store's own. */
+export function home(): string {
+  return params().get("home") ?? "";
+}
+
 /** categoryFilter is `?categories=`: the branding category_filter to serve, "" for the store's own. */
 export function categoryFilter(): string {
   return params().get("categories") ?? "";
@@ -131,9 +136,12 @@ function installed(fields: Partial<MockItem>): Partial<MockItem> {
 const ACME_IT = "Acme IT";
 const ACME_AI = "Acme AI Platform";
 
+// featuredRank mirrors the service: 1, 2, 3… over each store's listed items,
+// as the admin manifests' featured_items would give them.
 const apps: MockItem[] = [
   item({
     itemName: "AcmeNotes",
+    featuredRank: 2,
     displayName: "Acme Notes",
     version: "8.2.0",
     description: "Notebooks for meetings and projects, synced to your Acme account. MSI installer.",
@@ -176,6 +184,7 @@ const apps: MockItem[] = [
   }),
   item({
     itemName: "AcmeCode",
+    featuredRank: 1,
     displayName: "Acme Code Editor",
     version: "1.96.0",
     description: "A fast editor with Acme's extensions and settings preinstalled.",
@@ -207,6 +216,7 @@ const apps: MockItem[] = [
   }),
   item({
     itemName: "AcmeVPN",
+    featuredRank: 3,
     displayName: "Acme VPN",
     version: "6.1.0",
     description: "Required on every Acme device: no Install or Remove, only Details.",
@@ -247,9 +257,50 @@ const apps: MockItem[] = [
   }),
 ];
 
+const SKILL_LABELS = { install: "Add", installing: "Adding…", installed: "Added", remove: "Remove" };
+const PLUGIN_LABELS = {
+  install: "Make available",
+  installing: "Making available…",
+  installed: "Available",
+  remove: "Withdraw",
+  applies_to: "Works in",
+};
+
+/** skill is a plain skill of the Skills tab: Add and Remove, for both tools. */
+function skill(itemName: string, displayName: string, category: string, description: string, more: Partial<MockItem> = {}): MockItem {
+  return item({
+    itemName,
+    displayName,
+    version: "1.0.0",
+    description,
+    ...(category ? { category } : {}),
+    section: "Skills",
+    developer: ACME_AI,
+    actionLabels: SKILL_LABELS,
+    appliesTo: ["Claude Code", "Codex"],
+    ...more,
+  });
+}
+
+/** plugin is a plain plugin of the Plugins tab. */
+function plugin(itemName: string, displayName: string, category: string, description: string): MockItem {
+  return item({
+    itemName,
+    displayName,
+    version: "1.0.0",
+    description,
+    category,
+    section: "Plugins",
+    developer: ACME_AI,
+    actionLabels: PLUGIN_LABELS,
+    appliesTo: ["Claude Code"],
+  });
+}
+
 const skills: MockItem[] = [
   item({
     itemName: "ReleaseNotesWriter",
+    featuredRank: 1,
     displayName: "Release Notes Writer",
     version: "1.4.0",
     description:
@@ -320,6 +371,39 @@ const skills: MockItem[] = [
       { name: "codex-skills", label: "Codex", isInstalled: false, status: "NotInstalled" },
     ],
   }),
+  // Enough skills over four categories, and one with none, for the landing's
+  // shelves (branding home: shelves) to scroll.
+  skill("MeetingMinutes", "Meeting Minutes", "Writing", "Turns a call transcript into minutes with decisions and owners.", {
+    ...installed({}),
+  }),
+  skill("PlainLanguage", "Plain Language", "Writing", "Rewrites dense policy text so anyone at Acme can follow it."),
+  skill("CustomerReplies", "Customer Replies", "Writing", "Drafts replies to customer emails in the support team's voice.", {
+    developer: "Acme Support",
+  }),
+  skill("UnitTestWriter", "Unit Test Writer", "Engineering", "Writes table-driven tests for the function you point it at, in the repo's style.", {
+    featuredRank: 2,
+  }),
+  skill("MigrationPlanner", "Migration Planner", "Engineering", "Plans a schema migration in reversible steps, with a rollback for each."),
+  skill("ApiDesignReview", "API Design Review", "Engineering", "Checks a proposed API against Acme's REST guidelines before review.", {
+    ...installed({}),
+  }),
+  skill("DependencyUpgrade", "Dependency Upgrade", "Engineering", "Bumps a dependency, reads its changelog and fixes what broke."),
+  skill("DashboardBuilder", "Dashboard Builder", "Data", "Builds a warehouse dashboard from a question in plain words.", {
+    featuredRank: 4,
+    developer: "Acme Data",
+  }),
+  skill("DataDictionary", "Data Dictionary", "Data", "Explains any warehouse table and column from the catalog's notes.", {
+    developer: "Acme Data",
+  }),
+  skill("SpreadsheetCleanup", "Spreadsheet Cleanup", "Data", "Fixes dates, splits columns and removes duplicates in a CSV."),
+  skill("MarketBrief", "Market Brief", "Research", "A one-page brief on a market or competitor from approved sources.", {
+    developer: "Acme Strategy",
+  }),
+  skill("PaperSummaries", "Paper Summaries", "Research", "Summarises a paper's method, results and limits in five bullets."),
+  skill("InterviewSynthesis", "Interview Synthesis", "Research", "Groups user-interview notes into themes, with quotes for each.", {
+    developer: "Acme Research",
+  }),
+  skill("AcmeOnboarding", "Acme Onboarding", "", "Answers new starters' questions about tools, people and process."),
   item({
     itemName: "DocsSearch",
     displayName: "Acme Docs Search",
@@ -340,6 +424,7 @@ const skills: MockItem[] = [
   }),
   item({
     itemName: "TicketsPlugin",
+    featuredRank: 3,
     displayName: "Acme Tickets",
     version: "0.4.0",
     description: "Read and update service desk tickets from your coding agent.",
@@ -356,6 +441,9 @@ const skills: MockItem[] = [
     appliesTo: ["Claude Code", "Codex"],
     mock: { outcome: "missing", reason: "Needs Python 3.11 or later. Install it first, then try again." },
   }),
+  plugin("AcmeCalendar", "Acme Calendar", "Workflow", "Finds meeting times and books rooms from your coding agent."),
+  plugin("IncidentBot", "Incident Bot", "Workflow", "Opens an incident, pages the on-call and keeps the timeline."),
+  plugin("FigmaBridge", "Figma Bridge", "Design", "Reads frames and components from Acme's Figma files."),
   item({
     itemName: "DesignTokens",
     displayName: "Design Tokens",
@@ -420,6 +508,7 @@ export const STORES: Record<StoreName, MockStore> = {
       progress: "",
       itemView: "",
       scrollbar: "",
+      home: "",
       refreshIntervalSeconds: 0,
       sections: ["Productivity", "Developer tools", "Utilities"],
     },
@@ -454,6 +543,7 @@ export const STORES: Record<StoreName, MockStore> = {
       progress: "",
       itemView: "",
       scrollbar: "",
+      home: "",
       refreshIntervalSeconds: 0,
       sections: ["Skills", "Plugins"],
     },
@@ -488,6 +578,7 @@ export const UNBRANDED: Branding = {
   progress: "",
   itemView: "",
   scrollbar: "",
+  home: "",
   refreshIntervalSeconds: 0,
   sections: [],
 };

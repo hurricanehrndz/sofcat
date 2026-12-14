@@ -6,6 +6,11 @@ optional_installs:
   - Slack
 default_installs:
   - Slack
+# The items the storefront features, in this order. A name counts only when
+# it is offered here; conditional_items blocks append their own.
+featured_items:
+  - Slack
+  - VLC
 managed_updates:
   - ChefClient
   - CanonDrivers
@@ -19,6 +24,8 @@ conditional_items:
           - ArmTools
   - condition: '"lab" in machine_groups'
     optional_installs:
+      - CUDA
+    featured_items:
       - CUDA
     managed_uninstalls:
       - OldLabTool

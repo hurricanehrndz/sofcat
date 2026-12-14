@@ -36,4 +36,5 @@ branding:
   progress: button
   item_view: dialog
   scrollbar: slim
+  home: shelves
   refresh_interval: 30m

@@ -90,7 +90,7 @@ which is the only reference:
 
 - <https://sofcat.app/customization/branding/>: title, logo, accent, banner and link button
 - <https://sofcat.app/customization/layout/>: navigation, filters, item view and progress
-- <https://sofcat.app/customization/catalog/>: sections, list heading and the applies-to filter
+- <https://sofcat.app/customization/catalog/>: sections, featured items, list heading and the applies-to filter
 - <https://sofcat.app/customization/delivery/>: managed settings, `config.yaml` and precedence
 
 Their sources are under `site/src/content/docs/customization/`. A new branding
@@ -145,7 +145,8 @@ The mock serves one of two Acme fixture stores (`frontend/src/mock-stores.ts`),
 each with its own branding, sections and items. They share the mock's
 behaviours: a failing install, a dependency installed in the same run, required
 and managed items, pending installs and removals, custom action labels, restart
-badges, a deferral, and Cancel during the download.
+badges, a deferral, Cancel during the download, and a few featured items
+(`featuredRank`).
 
 - `?store=apps` (the default): Acme Software Center, Windows installers in
   Productivity, Developer tools and Utilities.
@@ -165,6 +166,9 @@ badges, a deferral, and Cancel during the download.
   when the service queues it behind running installs.
 - `?scrollbar=slim`: branding `scrollbar: slim`, a thin scrollbar on the
   content alone, starting under the banner and the bar.
+- `?home=shelves`: branding `home: shelves`, each tab's landing with a
+  Featured row and a shelf per category above the grid; the skills store has
+  enough items and categories to fill them (`?store=skills&home=shelves`).
 - `?dialog`: branding `item_view: dialog` over the store's branding, so items
   open in a dialog; combine it with the others (`?store=skills&dialog`).
 - `?branding=<json>`: a URL-encoded JSON object of branding fields laid over

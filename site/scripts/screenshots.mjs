@@ -123,6 +123,7 @@ const SHOTS = [
     act: openDialog,
     until: dialogOpen,
   },
+  { name: "home-shelves", store: "skills", branding: { home: "shelves" } },
   // Catalog
   { name: "catalog-skills", store: "skills" },
 ];

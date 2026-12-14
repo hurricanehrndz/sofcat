@@ -65,6 +65,7 @@ func TestGet(t *testing.T) {
 			Progress:             "button",
 			ItemView:             "dialog",
 			Scrollbar:            "slim",
+			Home:                 "shelves",
 			RefreshInterval:      "30m",
 		},
 		ConfigPath: "testdata/test_config.yaml",

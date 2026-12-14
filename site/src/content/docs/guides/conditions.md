@@ -60,7 +60,7 @@ Chrome:
 A manifest can list items for some machines only with `conditional_items`, as
 in Munki. Each block has a `condition` and any of `managed_installs`,
 `optional_installs`, `default_installs`, `managed_uninstalls`,
-`managed_updates` and nested `conditional_items`:
+`managed_updates`, `featured_items` and nested `conditional_items`:
 
 ```yaml
 name: site
@@ -73,6 +73,7 @@ conditional_items:
         managed_installs: [ArmTools]
   - condition: '"lab" in machine_groups'
     optional_installs: [CUDA]
+    featured_items: [CUDA]
 ```
 
 - A true block adds its lists to the manifest's. Its nested blocks are then
@@ -83,6 +84,10 @@ conditional_items:
   run log warns about each held condition and the run report records it with
   the reason "facts unavailable". An admin fact script that fails holds the
   blocks that use its keys instead of removing their items.
+- `featured_items` follows the same rules, so each group can have its own
+  featured set; see [`featured_items`](/customization/catalog/#featured_items).
+  It installs and removes nothing, so an unknown block holds none of the
+  names it only features.
 
 The self-service list and the managed run read the same expanded manifests.
 `makecatalogs -check` checks the syntax of every `conditional_items`

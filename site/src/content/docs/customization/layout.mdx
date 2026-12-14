@@ -33,6 +33,7 @@ You can see a branded storefront in the [live demo](/demo/?store=apps).
 | `item_view` | `page`, `dialog` | `page` |
 | `progress` | `strip`, `button` | `strip` |
 | `scrollbar` | `system`, `slim` | `system` |
+| `home` | `grid`, `shelves` | `grid` |
 | `refresh_interval` | a duration, `1m` or longer; `0` for never | `10m` |
 
 For every key, any other value falls back to the default.
@@ -246,6 +247,38 @@ list grows long enough to scroll. A window under 30rem tall scrolls as one
 page, as under `system`, with the thin scrollbar.
 
 Any other value is `system`.
+
+### `home`
+
+What each list tab opens on.
+
+`grid` is the default: the tab's whole list, sorted by name.
+
+`shelves` opens each tab on a landing in the style of an app store, above the
+same grid:
+
+- **Featured**: a row of large cards for the tab's items in
+  [`featured_items`](/customization/catalog/#featured_items), in its order,
+  each with its icon, developer, two lines of its description and its action
+  button. A tab with no featured item has no Featured row.
+- **A shelf per category**, in the order of the Category filter, then
+  **Other** for the items with no category. Each shelf is one row of compact
+  cards, its first ten items by name, that scrolls sideways. **See all** picks
+  that category in the filter, as the Category select or the side bar's list
+  does. A tab whose items have no category has no shelves.
+- **All items**: the whole grid, under its own heading.
+
+Typing in the search field or picking a filter leaves the landing for the
+plain grid, as under `grid`; clearing them brings the shelves back. A card
+on a shelf opens its item and shows its progress exactly as its card in the
+grid does. My items is always the plain grid.
+
+<Shot
+  name="home-shelves"
+  alt="The Skills tab under home: shelves: a Featured row of two large cards, Release Notes Writer and Unit Test Writer, then a Data shelf of compact cards with See all and scroll buttons, and the start of an Engineering shelf."
+/>
+
+Any other value is `grid`.
 
 ### `refresh_interval`
 

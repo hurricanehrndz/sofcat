@@ -26,14 +26,14 @@ func TestApplyManagedWinsPerKey(t *testing.T) {
 		"catalogs": []any{"mdm"},
 		"debug":    uint64(0), // REG_DWORD 0
 		"verbose":  true,
-		"branding": map[string]any{"title": "MDM title", "sections": []string{"MDM", "Other"}, "title_size": "large", "content_width": "compact", "filter_placement": "left", "banner_style": "logo", "banner_height": "large", "nav_placement": "left", "category_filter": "list", "item_view": "dialog", "progress": "button", "scrollbar": "slim"},
+		"branding": map[string]any{"title": "MDM title", "sections": []string{"MDM", "Other"}, "title_size": "large", "content_width": "compact", "filter_placement": "left", "banner_style": "logo", "banner_height": "large", "nav_placement": "left", "category_filter": "list", "item_view": "dialog", "progress": "button", "scrollbar": "slim", "home": "shelves"},
 	}, warn)
 	want := Configuration{
 		URL:      "https://mdm.example/",
 		Manifest: "file_manifest",
 		Catalogs: []string{"mdm"},
 		Verbose:  true,
-		Branding: Branding{Title: "MDM title", Tagline: "File tagline", Sections: []string{"MDM", "Other"}, TitleSize: "large", ContentWidth: "compact", FilterPlacement: "left", BannerStyle: "logo", BannerHeight: "large", NavPlacement: "left", CategoryFilter: "list", ItemView: "dialog", Progress: "button", Scrollbar: "slim"},
+		Branding: Branding{Title: "MDM title", Tagline: "File tagline", Sections: []string{"MDM", "Other"}, TitleSize: "large", ContentWidth: "compact", FilterPlacement: "left", BannerStyle: "logo", BannerHeight: "large", NavPlacement: "left", CategoryFilter: "list", ItemView: "dialog", Progress: "button", Scrollbar: "slim", Home: "shelves"},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got  %+v\nwant %+v", cfg, want)

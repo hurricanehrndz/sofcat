@@ -95,6 +95,8 @@ type Branding struct {
 	ItemView string `json:"itemView"`
 	// Scrollbar is one of Scrollbars, or "" for the UI's default, system.
 	Scrollbar string `json:"scrollbar"`
+	// Home is one of Homes, or "" for the UI's default, grid.
+	Home string `json:"home"`
 	// RefreshIntervalSeconds is how often an open storefront fetches the list
 	// again: 0 for the UI's default, DefaultRefreshInterval, and -1 for never.
 	RefreshIntervalSeconds int `json:"refreshIntervalSeconds"`
@@ -167,6 +169,11 @@ var ItemViews = []string{"page", "dialog"}
 // and the bar.
 var Scrollbars = []string{"system", "slim"}
 
+// Homes are the names home accepts: grid is each tab's whole list sorted by
+// name, the landing from before the key, and shelves puts a Featured row
+// and one row per category above it until a search or a filter.
+var Homes = []string{"grid", "shelves"}
+
 // LinkPlacements are the names link_placement accepts: the button in the
 // banner, laid out by banner_align, or at the app bar's end before the
 // connection status.
@@ -222,6 +229,7 @@ func resolve(in config.Branding) Branding {
 	out.Progress = oneOf("progress", in.Progress, Progresses...)
 	out.ItemView = oneOf("item_view", in.ItemView, ItemViews...)
 	out.Scrollbar = oneOf("scrollbar", in.Scrollbar, Scrollbars...)
+	out.Home = oneOf("home", in.Home, Homes...)
 	out.RefreshIntervalSeconds = refreshSeconds(in.RefreshInterval)
 	return out
 }

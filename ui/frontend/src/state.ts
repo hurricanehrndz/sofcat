@@ -125,6 +125,62 @@ export function categories(items: OptionalInstallItem[]): string[] {
 }
 
 /**
+ * isLanding says whether a list shows its landing (branding home: shelves):
+ * no search text and neither filter chosen. Any of them collapses the
+ * landing to the plain grid.
+ */
+export function isLanding(query: string, category: string, appliesTo: string = ALL_APPLIES_TO): boolean {
+  return query.trim() === "" && category === ALL_CATEGORIES && appliesTo === ALL_APPLIES_TO;
+}
+
+/** featuredRankOf is the item's featured rank, or 0 when it has none (a cached list is untrusted shape-wise). */
+function featuredRankOf(item: OptionalInstallItem): number {
+  const rank = item.featuredRank;
+  return typeof rank === "number" && Number.isFinite(rank) && rank > 0 ? rank : 0;
+}
+
+/** featured is the landing's Featured row: the items with a featured rank, by rank, then by name. */
+export function featured(items: OptionalInstallItem[]): OptionalInstallItem[] {
+  return items
+    .filter((item) => featuredRankOf(item) > 0)
+    .sort((a, b) => featuredRankOf(a) - featuredRankOf(b) || compareItems(a, b));
+}
+
+/** OTHER_SHELF_LABEL heads the landing's shelf of items with no category. */
+export const OTHER_SHELF_LABEL = "Other";
+
+/**
+ * Shelf is one of the landing's rows: a category's first items by name, and
+ * how many it has in all. category is the value the Category filter takes
+ * for it, or "" for the shelf of items with no category, which no filter
+ * picks.
+ */
+export type Shelf = { category: string; label: string; items: OptionalInstallItem[]; total: number };
+
+/**
+ * shelves is the landing's rows: one per category, in the order the
+ * Category filter lists them, each its first perShelf items by name, then
+ * "Other" for the items with no category. A list with no category at all has
+ * no shelves: its one shelf would be the grid under it again.
+ */
+export function shelves(items: OptionalInstallItem[], perShelf: number): Shelf[] {
+  const named = categories(items);
+  if (named.length === 0) {
+    return [];
+  }
+  const sorted = [...items].sort(compareItems);
+  const rows: Shelf[] = named.map((category) => {
+    const own = sorted.filter((item) => fold(item.category ?? "") === fold(category));
+    return { category, label: category, items: own.slice(0, perShelf), total: own.length };
+  });
+  const other = sorted.filter((item) => fold(item.category ?? "") === "");
+  if (other.length > 0) {
+    rows.push({ category: "", label: OTHER_SHELF_LABEL, items: other.slice(0, perShelf), total: other.length });
+  }
+  return rows;
+}
+
+/**
  * appliesToChoices is what the applies-to filter offers: the names the items'
  * placements list, or none when they list fewer than two, since one name
  * filters nothing worth a control.
@@ -1288,6 +1344,10 @@ const ITEM_VIEWS = new Set(["page", "dialog"]);
 // The scrollbar names: system, the default and the look from before the key,
 // is the window's own scrollbar; slim is a thin one on the content alone.
 const SCROLLBARS = new Set(["system", "slim"]);
+// The home names: grid, the default and the landing from before the key, is
+// each list's whole grid; shelves puts a Featured row and a row per category
+// above it until a search or a filter.
+const HOMES = new Set(["grid", "shelves"]);
 
 /** oneOf returns payload[key] when it is one of allowed, else fallback. */
 function oneOf<T extends string>(payload: Record<string, unknown>, key: string, allowed: Set<string>, fallback: T): T {
@@ -1396,6 +1456,7 @@ export function brandingView(payload: unknown): BrandingView {
     progress: oneOf(raw, "progress", PROGRESSES, "strip"),
     itemView: oneOf(raw, "itemView", ITEM_VIEWS, "page"),
     scrollbar: oneOf(raw, "scrollbar", SCROLLBARS, "system"),
+    home: oneOf(raw, "home", HOMES, "grid"),
     refreshIntervalMs: refreshIntervalMs(raw.refreshIntervalSeconds),
     sections: Array.isArray(raw.sections)
       ? raw.sections

@@ -120,6 +120,21 @@
             </form>
           </search>
         </div>
+        <!-- branding home: shelves. The list's landing, above the grid, while
+             nothing narrows the list: a Featured row, a row per category and
+             the heading of the whole list under them. main.ts fills it. -->
+        <div id="home-shelves" class="shelves" hidden>
+          <section id="featured-shelf" class="shelf shelf-featured" aria-labelledby="featured-heading" hidden>
+            <div class="shelf-head">
+              <h3 id="featured-heading" class="shelf-title">Featured</h3>
+            </div>
+            <ul class="shelf-row hero-row" aria-labelledby="featured-heading"></ul>
+          </section>
+          <div id="category-shelves"></div>
+          <div class="shelf-head shelf-head-all">
+            <h3 id="all-heading" class="shelf-title">All items</h3>
+          </div>
+        </div>
         <div id="item-grid" class="grid"></div>
       </section>
 
