@@ -16,6 +16,7 @@ type ConditionalItem struct {
 	DefaultInstalls  []string          `yaml:"default_installs"`
 	Uninstalls       []string          `yaml:"managed_uninstalls"`
 	Updates          []string          `yaml:"managed_updates"`
+	FeaturedItems    []string          `yaml:"featured_items,omitempty"`
 	ConditionalItems []ConditionalItem `yaml:"conditional_items"`
 }
 
@@ -46,6 +47,7 @@ func Expand(manifests []Item, facts conditions.Facts) (effective []Item, held []
 		m.DefaultInstalls = slices.Clip(m.DefaultInstalls)
 		m.Uninstalls = slices.Clip(m.Uninstalls)
 		m.Updates = slices.Clip(m.Updates)
+		m.FeaturedItems = slices.Clip(m.FeaturedItems)
 		held = expandBlocks(&m, blocks, facts, held)
 		effective = append(effective, m)
 	}
@@ -64,6 +66,7 @@ func expandBlocks(m *Item, blocks []ConditionalItem, facts conditions.Facts, hel
 			m.DefaultInstalls = append(m.DefaultInstalls, b.DefaultInstalls...)
 			m.Uninstalls = append(m.Uninstalls, b.Uninstalls...)
 			m.Updates = append(m.Updates, b.Updates...)
+			m.FeaturedItems = append(m.FeaturedItems, b.FeaturedItems...)
 			held = expandBlocks(m, b.ConditionalItems, facts, held)
 		case result == conditions.Unknown:
 			held = append(held, Held{Condition: b.Condition, Missing: missing, Items: b.names(nil)})
@@ -73,6 +76,8 @@ func expandBlocks(m *Item, blocks []ConditionalItem, facts conditions.Facts, hel
 }
 
 // names appends every item name in b and its nested blocks to names, once each.
+// featured_items is left out: featuring installs and removes nothing, so a
+// name only featured there is not held.
 func (b ConditionalItem) names(names []string) []string {
 	for _, list := range [][]string{b.Installs, b.OptionalInstalls, b.DefaultInstalls, b.Uninstalls, b.Updates} {
 		for _, name := range list {

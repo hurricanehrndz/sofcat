@@ -46,8 +46,9 @@ func loadSelfServe(path string) (Item, error) {
 
 // SaveSelfServe persists the self-serve manifest at path. It keeps the three
 // self-serve lists (managed_installs, managed_uninstalls, default_installs) and
-// the selected_by and placement_selections records, and drops includes/catalogs/updates/conditional_items,
-// which the self-serve file never owns. It takes no lock: callers go through
+// the selected_by and placement_selections records, and drops
+// includes/catalogs/updates/featured_items/conditional_items, which the
+// self-serve file never owns. It takes no lock: callers go through
 // UpdateSelfServe.
 func SaveSelfServe(path string, entry Item) error {
 	if err := mkdirAll(filepath.Clean(filepath.Dir(path)), 0o755); err != nil {
@@ -57,6 +58,7 @@ func SaveSelfServe(path string, entry Item) error {
 	entry.Includes = nil
 	entry.Catalogs = nil
 	entry.Updates = nil
+	entry.FeaturedItems = nil
 	entry.ConditionalItems = nil
 
 	data, err := yaml.Marshal(entry)

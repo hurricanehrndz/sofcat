@@ -97,7 +97,14 @@ command-line run fails at once with "another managed run is in progress".
 An `OptionalInstallItem` is `{itemName, displayName, version, catalog,
 description?, category?, section?, developer?, iconName?, iconHash?, restartAction?, isManaged,
 isRequired, isInstalled, status, statusUpdatedAtUtc, lastOperationId?,
-actionLabels?, appliesTo?, placements?}`. `iconHash` is the sha256 of the icon the
+featuredRank?, actionLabels?, appliesTo?, placements?}`. `featuredRank` is the
+item's place, from 1, in the admin manifests' `featured_items`, expanded like
+their other lists: each manifest in turn, its top-level list and then its true
+`conditional_items` blocks in order. Only the listed items are counted, so a
+name that is not offered, not installable on this machine or repeated takes no
+rank, and the ranks run 1, 2, 3… without gaps. It is absent for an item that is
+not featured. `featured_items` offers nothing by itself, is never held, and the
+self-serve manifest never carries it. `iconHash` is the sha256 of the icon the
 service holds for `iconName`, and is absent when it holds none. Each list call
 fills the service's icon cache (`icons` in its data directory) from the
 repository's `icons/<icon_name>`: it fetches an icon that is missing, that is

@@ -18,13 +18,15 @@ import (
 
 // The list call and a managed run must choose from the same expanded
 // manifests, or the UI offers an item a run will not install, or a run removes
-// an item the UI still shows.
+// an item the UI still shows. featured_items changes neither: featuring a name
+// offers nothing, and a name featured under an unknown block is not held.
 func TestListAndRunAgreeOnConditionalItems(t *testing.T) {
 	appData := t.TempDir()
 	cfg := config.Configuration{AppDataPath: appData, CachePath: t.TempDir(), Catalogs: []string{"production"}}
 	raw := []manifest.Item{{
 		Name:             "site",
 		OptionalInstalls: []string{"Plain"},
+		FeaturedItems:    []string{"OptionalElsewhere", "Plain"},
 		ConditionalItems: []manifest.ConditionalItem{
 			{
 				Condition:        fmt.Sprintf("os == %q", runtime.GOOS),
@@ -33,7 +35,7 @@ func TestListAndRunAgreeOnConditionalItems(t *testing.T) {
 				ConditionalItems: []manifest.ConditionalItem{{Condition: `os == "plan9"`, OptionalInstalls: []string{"NestedFalse"}}},
 			},
 			{Condition: `os == "plan9"`, Installs: []string{"RequiredElsewhere"}, OptionalInstalls: []string{"OptionalElsewhere"}},
-			{Condition: `"lab" in machine_groups`, Installs: []string{"LabRequired"}, OptionalInstalls: []string{"LabOptional"}, Uninstalls: []string{"LabRemoved"}},
+			{Condition: `"lab" in machine_groups`, Installs: []string{"LabRequired"}, OptionalInstalls: []string{"LabOptional"}, Uninstalls: []string{"LabRemoved"}, FeaturedItems: []string{"Plain", "LabOptional"}},
 		},
 	}}
 	catalogs := map[int]map[string]catalog.Item{1: {}}
@@ -51,8 +53,13 @@ func TestListAndRunAgreeOnConditionalItems(t *testing.T) {
 		t.Fatalf("getOptionalItems: %v", err)
 	}
 	var offered []string
+	ranks := map[string]int{}
 	for _, it := range listed {
 		offered = append(offered, it.ItemName)
+		ranks[it.ItemName] = it.FeaturedRank
+	}
+	if want := map[string]int{"Plain": 1, "OptionalHere": 0}; !maps.Equal(ranks, want) {
+		t.Errorf("featured ranks = %v, want %v", ranks, want)
 	}
 	serviceManifests, _, _, err := adminManifests(cfg)
 	if err != nil {

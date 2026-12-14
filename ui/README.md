@@ -90,7 +90,7 @@ which is the only reference:
 
 - <https://sofcat.app/customization/branding/>: title, logo, accent, banner and link button
 - <https://sofcat.app/customization/layout/>: navigation, filters, item view and progress
-- <https://sofcat.app/customization/catalog/>: sections, list heading and the applies-to filter
+- <https://sofcat.app/customization/catalog/>: sections, featured items, list heading and the applies-to filter
 - <https://sofcat.app/customization/delivery/>: managed settings, `config.yaml` and precedence
 
 Their sources are under `site/src/content/docs/customization/`. A new branding
@@ -145,7 +145,8 @@ The mock serves one of two Acme fixture stores (`frontend/src/mock-stores.ts`),
 each with its own branding, sections and items. They share the mock's
 behaviours: a failing install, a dependency installed in the same run, required
 and managed items, pending installs and removals, custom action labels, restart
-badges, a deferral, and Cancel during the download.
+badges, a deferral, Cancel during the download, and a few featured items
+(`featuredRank`).
 
 - `?store=apps` (the default): Acme Software Center, Windows installers in
   Productivity, Developer tools and Utilities.

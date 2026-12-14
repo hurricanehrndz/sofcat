@@ -1,6 +1,6 @@
 ---
 title: Catalog presentation
-description: The catalog keys that group, name and label items in the storefront, and the three branding keys that order its tabs and rename its list heading and filter.
+description: The catalog keys that group, name and label items in the storefront, the manifest key that features items, and the three branding keys that order its tabs and rename its list heading and filter.
 ---
 
 import Shot from "../../../components/Shot.astro";
@@ -153,6 +153,36 @@ the icon once its copy is a day old.
 `icons/`, is not a PNG or JPEG, is over the size limit or does not match a
 hand-written `icon_hash`, and `makecatalogs build` copies the source's
 `icons/` into the repository it builds.
+
+## Manifest keys
+
+### `featured_items`
+
+A list of item names in a manifest: the items to feature, in your order.
+It goes at the top level and in `conditional_items` blocks, so each group
+of machines can see its own featured set:
+
+```yaml
+name: site_default
+optional_installs: [Firefox, Slack, AcmeCode]
+featured_items: [Slack, Firefox]
+conditional_items:
+  - condition: '"Engineering" in machine_groups'
+    featured_items: [AcmeCode]
+```
+
+The lists are read like `optional_installs`: each manifest in turn,
+included ones too, its top-level list first and then each true block's, in
+order. The storefront gets each featured item's place as `featuredRank`,
+counted over the items it lists: a name that is not offered on the machine,
+whether it is missing from `optional_installs`, under a false block or ruled
+out by its `installable_condition`, is skipped, and so is a repeat. The
+ranks always run 1, 2, 3… without gaps. Above, an Engineering machine gets
+Slack 1, Firefox 2 and AcmeCode 3, and any other machine Slack 1 and
+Firefox 2.
+
+`featured_items` only ranks. It offers nothing that `optional_installs` does
+not, and a required item that is also offered is featured like any other.
 
 ## Branding keys
 

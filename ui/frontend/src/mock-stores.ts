@@ -131,9 +131,12 @@ function installed(fields: Partial<MockItem>): Partial<MockItem> {
 const ACME_IT = "Acme IT";
 const ACME_AI = "Acme AI Platform";
 
+// featuredRank mirrors the service: 1, 2, 3… over each store's listed items,
+// as the admin manifests' featured_items would give them.
 const apps: MockItem[] = [
   item({
     itemName: "AcmeNotes",
+    featuredRank: 2,
     displayName: "Acme Notes",
     version: "8.2.0",
     description: "Notebooks for meetings and projects, synced to your Acme account. MSI installer.",
@@ -176,6 +179,7 @@ const apps: MockItem[] = [
   }),
   item({
     itemName: "AcmeCode",
+    featuredRank: 1,
     displayName: "Acme Code Editor",
     version: "1.96.0",
     description: "A fast editor with Acme's extensions and settings preinstalled.",
@@ -207,6 +211,7 @@ const apps: MockItem[] = [
   }),
   item({
     itemName: "AcmeVPN",
+    featuredRank: 3,
     displayName: "Acme VPN",
     version: "6.1.0",
     description: "Required on every Acme device: no Install or Remove, only Details.",
@@ -250,6 +255,7 @@ const apps: MockItem[] = [
 const skills: MockItem[] = [
   item({
     itemName: "ReleaseNotesWriter",
+    featuredRank: 1,
     displayName: "Release Notes Writer",
     version: "1.4.0",
     description:
@@ -340,6 +346,7 @@ const skills: MockItem[] = [
   }),
   item({
     itemName: "TicketsPlugin",
+    featuredRank: 2,
     displayName: "Acme Tickets",
     version: "0.4.0",
     description: "Read and update service desk tickets from your coding agent.",

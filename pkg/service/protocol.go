@@ -190,6 +190,10 @@ type OptionalInstallItem struct {
 	Status             string `json:"status"`
 	StatusUpdatedAtUTC string `json:"statusUpdatedAtUtc"`
 	LastOperationID    string `json:"lastOperationId,omitempty"`
+	// FeaturedRank is the item's place in the admin manifests'
+	// featured_items, from 1, counted over the listed items only; 0, and
+	// absent on the wire, when the item is not featured.
+	FeaturedRank int `json:"featuredRank,omitempty"`
 	// ActionLabels holds the labels the item or its placements set, keyed
 	// by catalog.ActionLabelKeys; the UI supplies the rest.
 	ActionLabels map[string]string `json:"actionLabels,omitempty"`

@@ -33,6 +33,7 @@ var (
 		Uninstalls:       []string{"AdobeFlash"},
 		Updates:          []string{"ChefClient", "CanonDrivers"},
 		Catalogs:         []string{"production1", "production2"},
+		FeaturedItems:    []string{"GoogleChrome"},
 	}
 	includedManifest = Item{
 		Name:             "included_manifest",
@@ -43,6 +44,7 @@ var (
 		Uninstalls:       []string{"TestUninstall1", "TestUninstall2"},
 		Updates:          []string{"TestUpdate1", "TestUpdate2"},
 		Catalogs:         []string{},
+		FeaturedItems:    []string{"TestInstall1"},
 	}
 	localManifest = Item{
 		Name:       "example_local_manifest",
